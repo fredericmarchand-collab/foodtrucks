@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOOD TRUCKS — page équipe</title>
+<link rel="stylesheet" href="ft.css">
+<style>.wrap{max-width:560px}h1{font-size:20px}.bar{position:sticky;top:0;background:var(--bg);z-index:5;padding:8px 0}</style>
+</head>
+<body>
+<div class="ribbon">JEU PÉDAGOGIQUE — un seul téléphone par équipe : celui du capitaine-saisie</div>
+<div class="wrap">
+
+  <!-- CONNEXION -->
+  <div id="join" class="box">
+    <h1>FOOD TRUCKS</h1>
+    <label>Code de la partie</label>
+    <input id="jCode" maxlength="4" style="text-transform:uppercase;letter-spacing:8px;font-size:26px;text-align:center" placeholder="ABCD">
+    <div style="margin-top:12px"><button id="bGo" style="width:100%">Continuer</button></div>
+    <div id="jErr" class="err"></div>
+    <div id="slots" class="grid" style="margin-top:14px"></div>
+    <div id="nameBox" class="hidden">
+      <label>Nom de votre food truck</label>
+      <input id="tName" maxlength="24" placeholder="ex. Burger Bordeaux">
+      <div style="margin-top:12px"><button id="bTeam" style="width:100%">Entrer dans le jeu</button></div>
+    </div>
+  </div>
+
+  <!-- JEU -->
+  <div id="game" class="hidden">
+    <div class="bar">
+      <div class="row between"><div><b id="tTitle"></b><div class="muted" id="tSub"></div></div>
+        <div style="text-align:right"><div class="pill" id="pPill"></div><div id="tClock" style="font-size:34px;font-weight:900;font-variant-numeric:tabular-nums"></div></div></div>
+    </div>
+    <div id="body"></div>
+    <div style="margin-top:20px"><button class="sec" id="bLeave" style="font-size:13px;padding:6px 10px">Changer d'équipe</button></div>
+  </div>
+</div>
+
+<script type="module">
+import { db, ref, onValue, set, update, get, esc, eur, now, TEAM_COLORS, tid, rid, ids, teamNo, eventsOf, resByRound, fmtClock, signed } from "./ft-core.js";
+import { totals, validate, allowed, capOf, EVENT_INFO, R } from "./ft-model.js";
+
+const $ = id => document.getElementById(id);
+let code = null, me = null, G = null, form = null, formKey = "", err = [];
+
+// ---------- Connexion ----------
+const urlCode = new URLSearchParams(location.search).get("code");
+const saved = (() => { try { return JSON.parse(localStorage.getItem("ft_team") || "null"); } catch (e) { return null; } })();
+if (urlCode) $("jCode").value = urlCode.toUpperCase();
+else if (saved) $("jCode").value = saved.code;
+if (saved && (!urlCode || urlCode.toUpperCase() === saved.code)) enter(saved.code, saved.me);
+else if (urlCode && urlCode.length === 4) loadSlots();
+
+$("bGo").onclick = loadSlots;
+$("bLeave").onclick = () => { localStorage.removeItem("ft_team"); location.href = "equipe.html" + (code ? "?code=" + code : ""); };
+
+async function loadSlots() {
+  const c = $("jCode").value.trim().toUpperCase(); $("jErr").textContent = "";
+  if (c.length !== 4) return;
+  const g = (await get(ref(db, "games/" + c))).val();
+  if (!g || !g.config) { $("jErr").textContent = "Code inconnu : vérifiez avec votre professeur."; return; }
+  code = c;
+  $("slots").innerHTML = ids(g.config.n).map((id, i) => {
+    const t = (g.teams || {})[id] || {};
+    return `<button class="slot ${t.name ? "taken" : ""}" data-id="${id}" style="border-left:6px solid ${TEAM_COLORS[i]}"><b>Équipe ${i + 1}</b> ${t.name ? "— " + esc(t.name) : ""}</button>`;
+  }).join("");
+  document.querySelectorAll("#slots .slot").forEach(b => b.onclick = () => {
+    const id = b.dataset.id, t = (g.teams || {})[id] || {};
+    me = id; $("nameBox").classList.remove("hidden"); $("tName").value = t.name || "";
+    document.querySelectorAll("#slots .slot").forEach(x => x.style.outline = x === b ? "2px solid var(--accent2)" : "");
+  });
+}
+$("bTeam").onclick = async () => {
+  const name = $("tName").value.trim() || "Équipe " + teamNo(me);
+  await update(ref(db, "games/" + code + "/teams/" + me), { name });
+  localStorage.setItem("ft_team", JSON.stringify({ code, me }));
+  enter(code, me);
+};
+
+function enter(c, id) {
+  code = c; me = id;
+  $("join").classList.add("hidden"); $("game").classList.remove("hidden");
+  onValue(ref(db, "games/" + c), s => { G = s.val(); if (G) render(); });
+}
+
+// ---------- Rendu ----------
+const stt = () => Object.assign({ plancha: 0, hired: 0 }, (G.status || {})[me] || {});
+const evInfo = r => { const e = eventsOf(G.config)[r]; return e ? EVENT_INFO[e] : null; };
+const PH = { lobby: "Accueil", ready: "Annonce", debate: "Débat", input: "Saisie", computing: "Calcul…", results: "Résultats", final: "Classement final" };
+
+function render() {
+  const s = G.state, r = s.round, color = TEAM_COLORS[teamNo(me) - 1];
+  const name = ((G.teams || {})[me] || {}).name || "Équipe " + teamNo(me);
+  $("tTitle").innerHTML = `<span style="color:${color}">●</span> ${esc(name)}`;
+  $("tSub").textContent = (r === 0 ? "Manche d'essai" : "Manche " + r + " sur 5") + (s.phase === "lobby" ? "" : "");
+  $("pPill").textContent = PH[s.phase] || s.phase;
+  $("pPill").className = "pill " + (s.phase === "input" ? "go" : s.phase === "debate" ? "warn" : "");
+  const b = $("body");
+  if (s.phase === "lobby") b.innerHTML = `<div class="box"><h2>Bienvenue</h2><p>Votre food truck est inscrit. Attendez l'annonce de la première manche.</p><p class="muted">Rangez les téléphones, sauf celui du capitaine-saisie.</p></div>`;
+  else if (s.phase === "ready" || s.phase === "debate" || s.phase === "computing") b.innerHTML = waitView(s);
+  else if (s.phase === "input") inputView(s);
+  else if (s.phase === "results") b.innerHTML = resultView(s);
+  else if (s.phase === "final") b.innerHTML = finalView();
+  tick();
+}
+
+function statusLine() {
+  const t = stt();
+  return `<div class="row" style="margin:6px 0">${t.plancha ? '<span class="tag pl">Plancha (manche ' + t.plancha + ')</span>' : '<span class="tag re">Pas de plancha</span>'}${t.hired ? '<span class="tag sa">Salarié (manche ' + t.hired + ')</span>' : '<span class="tag re">Pas de salarié</span>'}<span class="tag re">Capacité : ${capOf(t.hired)} repas</span></div>`;
+}
+
+function waitView(s) {
+  const r = s.round, e = evInfo(r);
+  let h = "";
+  if (e) h += `<div class="event"><b>ÉVÉNEMENT — ${esc(e.titre)}</b><div>${esc(e.texte)}</div></div>`;
+  h += `<div class="box"><h2>${s.phase === "ready" ? (r === 0 ? "Manche d'essai" : "Manche " + r) + " : écoutez l'annonce" : s.phase === "computing" ? "Calcul des résultats…" : "Débat et calculs"}</h2>`;
+  if (s.phase === "debate") h += `<p>Téléphone <b>retourné</b>. Débattez, puis calculez votre prévision sur la fiche de groupe. La saisie s'ouvrira ici toute seule.</p>`;
+  h += statusLine() + "</div>";
+  return h;
+}
+
+function inputView(s) {
+  const r = s.round, t = stt(), a = allowed(r, t), b = $("body");
+  const decs = (G.dec && G.dec[rid(r)]) || {}, mine = decs[me];
+  const prevRow = ((G.res || {})[rid(r - 1)] || {})[me];
+  const key = r + ":" + (mine ? mine.t : "new");
+  if (formKey !== key) {
+    formKey = key;
+    form = mine ? { price: mine.price, qty: mine.qty, pub: !!mine.pub, premium: !!mine.premium, hire: !!mine.hire, plancha: !!mine.plancha, forecast: mine.forecast }
+      : { price: prevRow ? prevRow.price : 10, qty: prevRow ? prevRow.prep : 400, pub: false, premium: false, hire: false, plancha: false, forecast: "" };
+    err = [];
+  }
+  const e = evInfo(r);
+  let h = "";
+  if (e) h += `<div class="event"><b>${esc(e.titre)}</b><div>${esc(e.texte)}</div></div>`;
+  h += `<div class="box"><div class="muted" style="font-size:13px">Nous vous conseillons de ne saisir qu'après avoir calculé sur la fiche. Vous pouvez modifier vos choix jusqu'à la fin du chrono : le dernier envoi compte.</div>${statusLine()}
+  <label>Prix du menu (€, entier de ${R.pMin} à ${R.pMax})</label>
+  <div class="stepper"><button type="button" data-d="price:-1">−</button><input id="fPrice" type="number" inputmode="numeric" value="${form.price}"><button type="button" data-d="price:1">+</button></div>
+  <label>Repas à préparer (maximum ${capOf(t.hired || form.hire)} ; les invendus sont jetés)</label>
+  <div class="stepper"><button type="button" data-d="qty:-50">−50</button><input id="fQty" type="number" inputmode="numeric" value="${form.qty}"><button type="button" data-d="qty:50">+50</button></div>`;
+  const opt = (id, on, dis, title, desc) => `<label class="opt ${dis ? "dis" : ""}" style="color:var(--txt);margin:8px 0"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}><span><b>${title}</b><br><span class="muted" style="font-size:13px">${desc}</span></span></label>`;
+  if (r >= 1) h += `<div style="margin-top:12px"><b>Options</b></div>`;
+  if (r >= 1) h += opt("fPlancha", form.plancha, !a.plancha, "Acheter la plancha professionnelle", t.plancha ? "Déjà achetée." : (r <= 2 ? "Achat : 2 400 €, amortis de façon linéaire sur les manches restantes. Dernière chance : manche 2." : "Plus disponible."));
+  if (r >= 2) h += opt("fPub", form.pub, !a.pub, "Faire de la publicité", "+300 € de charges fixes, pour cette manche seulement.");
+  if (r >= 2) h += opt("fHire", form.hire, !a.hire, "Embaucher un salarié (CDD jusqu'à la fin de la saison)", t.hired ? "Déjà embauché." : "+400 € de charges fixes par manche, jusqu'à la fin. Capacité portée à 650 repas.");
+  if (r >= 3) h += opt("fPrem", form.premium, !a.premium, "Demander l'emplacement premium", "+350 € de charges fixes si vous l'obtenez. 2 emplacements seulement : tirage au sort s'il y a trop de candidats.");
+  h += `<label style="margin-top:14px">Votre résultat prévu pour cette manche (€, entier, peut être négatif)</label>
+  <input id="fFc" type="number" inputmode="numeric" value="${form.forecast}" placeholder="résultat calculé sur la fiche">
+  <div class="err" id="fErr">${err.map(esc).join("<br>")}</div>
+  <div style="margin-top:12px"><button id="bSend" style="width:100%;font-size:18px">${mine ? "Renvoyer mes décisions" : "Valider mes décisions"}</button></div>
+  ${mine ? `<div class="pos" style="margin-top:8px">✔ Décisions enregistrées. Vous pouvez encore les modifier avant la fin du chrono.</div>` : ""}</div>`;
+  // ne pas reconstruire le formulaire pendant la frappe
+  if (b.dataset.view !== "input:" + r || mine && b.dataset.sent !== String(mine.t)) { b.innerHTML = h; b.dataset.view = "input:" + r; b.dataset.sent = mine ? String(mine.t) : ""; bindForm(); }
+}
+
+function bindForm() {
+  const g = id => $(id);
+  const read = () => {
+    form.price = parseInt(g("fPrice").value, 10); form.qty = parseInt(g("fQty").value, 10);
+    form.plancha = !!(g("fPlancha") && g("fPlancha").checked); form.pub = !!(g("fPub") && g("fPub").checked);
+    form.hire = !!(g("fHire") && g("fHire").checked); form.premium = !!(g("fPrem") && g("fPrem").checked);
+    const f = g("fFc").value.trim(); form.forecast = f === "" ? NaN : parseInt(f, 10);
+  };
+  document.querySelectorAll(".stepper button").forEach(b => b.onclick = () => {
+    const [k, d] = b.dataset.d.split(":"); const el = k === "price" ? g("fPrice") : g("fQty");
+    el.value = (parseInt(el.value, 10) || 0) + Number(d);
+  });
+  g("bSend").onclick = async () => {
+    read();
+    const s = G.state;
+    if (s.phase !== "input" || now() > s.phaseEnd) { $("fErr").textContent = "La saisie est fermée."; return; }
+    const e = validate(s.round, stt(), form);
+    if (e.length) { err = e; $("fErr").innerHTML = e.map(esc).join("<br>"); return; }
+    err = [];
+    const d = { price: form.price, qty: form.qty, pub: form.pub, premium: form.premium, hire: form.hire, plancha: form.plancha, forecast: form.forecast, t: now() };
+    await set(ref(db, "games/" + code + "/dec/" + rid(s.round) + "/" + me), d);
+  };
+}
+
+function resultView(s) {
+  const r = s.round, res = resByRound(G), x = (res[r] || {})[me];
+  if (!x) return `<div class="box">Résultats en cours de calcul…</div>`;
+  const ids_ = ids(G.config.n), tot = totals(res, ids_), meta = (G.meta && G.meta[rid(r)]) || {};
+  const order = ids_.slice().sort((a, b) => tot[b].cum - tot[a].cum), rank = order.indexOf(me) + 1;
+  let h = "";
+  if (x.reconduit) h += `<div class="event"><b>Vous n'avez rien saisi à temps :</b> votre prix et votre quantité de la manche précédente ont été reconduits.</div>`;
+  if (x.premCand && !x.prem) h += `<div class="event"><b>Emplacement premium :</b> le tirage au sort ne vous l'a pas attribué. Vous ne payez pas les 350 €.</div>`;
+  if (x.prem) h += `<div class="event"><b>Emplacement premium obtenu !</b></div>`;
+  h += `<div class="box"><h2>${r === 0 ? "Essai" : "Manche " + r} — vos chiffres</h2>
+  <table><tr><td>Prix du menu</td><td class="n">${x.price} €</td></tr><tr><td>Repas préparés</td><td class="n">${x.prep}</td></tr><tr><td>Repas vendus</td><td class="n"><b>${x.vendus}</b></td></tr><tr><td>Invendus</td><td class="n">${x.invendus}</td></tr>
+  <tr><td>Votre résultat prévu</td><td class="n">${x.forecast == null ? "—" : signed(x.forecast)}</td></tr><tr><td>Résultat réel (à retrouver sur la fiche)</td><td class="n ${x.result >= 0 ? "pos" : "neg"}"><b>${signed(x.result)}</b></td></tr>
+  <tr><td>Écart avec la prévision</td><td class="n">${x.gap == null ? "—" : eur(x.gap)}</td></tr>${r === 0 ? "" : `<tr><td>Points de précision</td><td class="n">${x.pts} / 3</td></tr><tr><td>Résultat cumulé</td><td class="n"><b>${signed(tot[me].cum)}</b></td></tr><tr><td>Classement provisoire</td><td class="n"><b>${rank}${rank === 1 ? "er" : "e"} sur ${ids_.length}</b></td></tr>`}</table></div>
+  <div class="box"><b>À faire maintenant</b><div>Téléphone <b>rangé</b>. Complétez le constat sur la fiche de groupe : chiffre d'affaires, charges variables, résultat réel, coût des invendus, écart. Comparez avec les chiffres ci-dessus.</div></div>`;
+  return h;
+}
+
+function finalView() {
+  const res = resByRound(G), ids_ = ids(G.config.n), tot = totals(res, ids_);
+  const order = ids_.slice().sort((a, b) => tot[b].cum - tot[a].cum), rank = order.indexOf(me) + 1;
+  const byPts = ids_.slice().sort((a, b) => tot[b].pts - tot[a].pts), rp = byPts.indexOf(me) + 1;
+  return `<div class="box"><h2>Classement final</h2><p style="font-size:20px">Votre équipe est <b>${rank}${rank === 1 ? "er" : "e"}</b> sur ${ids_.length} au résultat cumulé (${signed(tot[me].cum)}).</p><p>Classement « meilleurs calculateurs » : <b>${rp}${rp === 1 ? "er" : "e"}</b> (${tot[me].pts} points).</p></div><div class="box">Débriefing en classe, puis trace individuelle. Rangez le téléphone.</div>`;
+}
+
+// ---------- Chronomètre et verrouillage ----------
+function tick() {
+  if (!G) return;
+  const s = G.state, left = s.phaseEnd ? (s.phaseEnd - now()) / 1000 : null;
+  const timed = ["debate", "input"].includes(s.phase);
+  $("tClock").textContent = timed && left !== null ? fmtClock(left) : "";
+  $("tClock").style.color = timed && left !== null && left <= 10 ? "var(--bad)" : "";
+  if (s.phase === "input" && left !== null && left <= 0) {
+    const sb = $("bSend"); if (sb) { sb.disabled = true; sb.textContent = "Saisie fermée"; }
+    document.querySelectorAll("#body input, #body .stepper button").forEach(x => x.disabled = true);
+  }
+}
+setInterval(tick, 400);
+</script>
+</body>
+</html>

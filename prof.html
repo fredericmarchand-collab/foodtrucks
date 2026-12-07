@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOOD TRUCKS — écran du professeur</title>
+<link rel="stylesheet" href="ft.css">
+</head>
+<body>
+<div class="ribbon">JEU PÉDAGOGIQUE — MSDGN · Seuil de rentabilité · écran du professeur (à projeter)</div>
+<div class="wrap">
+  <div class="row between" style="margin-bottom:12px">
+    <div><h1>FOOD TRUCKS · FESTIVAL</h1><div class="muted" id="sub">Partie en équipes, une journée de festival par manche.</div></div>
+    <div class="row ctl-always">
+      <button class="sec" id="bProj" title="Masque les commandes pour projeter les résultats">Vue classe</button>
+      <button class="sec hidden" id="bQuit">Changer de partie</button>
+    </div>
+  </div>
+
+  <!-- ACCUEIL : création / reprise -->
+  <div id="start" class="box">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px">
+      <div>
+        <h2>Nouvelle partie</h2>
+        <label>Nombre d'équipes</label>
+        <select id="nTeams"><option>2</option><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option></select>
+        <div style="margin-top:12px"><button id="bCreate">Créer la partie</button></div>
+      </div>
+      <div>
+        <h2>Reprendre une partie</h2>
+        <label>Code de la partie (4 caractères)</label>
+        <input id="rCode" maxlength="4" style="text-transform:uppercase;letter-spacing:6px;font-size:22px" placeholder="ABCD">
+        <div style="margin-top:12px"><button class="blue" id="bResume">Reprendre</button></div>
+        <div class="muted" style="margin-top:8px;font-size:13px">La partie est sauvegardée : on peut la reprendre à la séance suivante avec le même code et les mêmes équipes.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PARTIE -->
+  <div id="game" class="hidden">
+    <div class="box">
+      <div class="row between" style="align-items:flex-start">
+        <div>
+          <div class="muted">Code de la partie</div><div class="code" id="code">----</div>
+          <div class="muted" style="font-size:13px;margin-top:6px">Page équipe : <b id="url"></b></div>
+        </div>
+        <div style="text-align:center">
+          <div class="pill" id="phasePill">—</div>
+          <div class="big" id="clock">—</div>
+          <div class="muted" id="clockLbl"></div>
+        </div>
+        <div style="text-align:right">
+          <div class="muted">Manche</div><div class="code" id="roundNo" style="letter-spacing:2px">0</div>
+          <div class="muted" id="sessionClock" style="margin-top:6px"></div>
+        </div>
+      </div>
+      <div id="eventBanner"></div>
+      <div class="row ctl" id="actions" style="margin-top:12px"></div>
+      <div id="reperes" class="ctl" style="margin-top:10px"></div>
+    </div>
+
+    <div class="box ctl" id="lobbyBox">
+      <h2>Équipes connectées</h2>
+      <div id="teamList" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))"></div>
+      <h2 style="margin-top:16px">Événements de la partie</h2>
+      <div class="muted" style="font-size:13px">Modifiables tant que la partie n'a pas commencé. Hausse de la viande et du droit d'emplacement : effet durable ; orage : une seule manche.</div>
+      <div id="evSel" class="row" style="margin-top:8px"></div>
+    </div>
+
+    <div class="box" id="liveBox"></div>
+    <div class="box" id="resBox"></div>
+    <div class="box" id="chartBox"></div>
+  </div>
+</div>
+
+<script type="module">
+import { db, ref, onValue, set, update, get, runTransaction, newCode, esc, eur, now, TEAM_COLORS, tid, rid, ids, teamNo, eventsOf, resByRound, fmtClock, fmtHM, signed } from "./ft-core.js";
+import { resolveRound, totals, DEFAULT_EVENTS, EVENT_INFO, debateSeconds, WINDOW_SECONDS, PLAN_END } from "./ft-model.js";
+
+const $ = id => document.getElementById(id);
+let code = null, G = null, unsub = null, busy = false, viewRound = null, showKey = false;
+
+// ---------- Accueil ----------
+$("bProj").onclick = () => document.body.classList.toggle("proj");
+$("bQuit").onclick = () => { localStorage.removeItem("ft_prof_code"); location.href = "prof.html"; };
+$("bCreate").onclick = async () => {
+  const n = Number($("nTeams").value);
+  const c = newCode();
+  const teams = {}; ids(n).forEach(id => { teams[id] = { name: "" }; });
+  const events = {}; Object.keys(DEFAULT_EVENTS).forEach(r => { events["r" + r] = DEFAULT_EVENTS[r]; });
+  await set(ref(db, "games/" + c), {
+    config: { n, events, created: now() },
+    state: { round: 0, phase: "lobby", phaseEnd: null, accel: false, t0: now() },
+    teams
+  });
+  open(c);
+};
+$("bResume").onclick = () => { const c = $("rCode").value.trim().toUpperCase(); if (c.length === 4) open(c); };
+
+function open(c) {
+  code = c; localStorage.setItem("ft_prof_code", c);
+  $("start").classList.add("hidden"); $("game").classList.remove("hidden"); $("bQuit").classList.remove("hidden");
+  $("code").textContent = c;
+  const base = location.href.replace(/prof\.html.*$/, "");
+  $("url").textContent = base + "equipe.html?code=" + c;
+  unsub = onValue(ref(db, "games/" + c), s => { G = s.val(); if (!G) { $("sub").textContent = "Partie introuvable."; return; } render(); });
+}
+const q = new URLSearchParams(location.search).get("code") || localStorage.getItem("ft_prof_code");
+if (q) { $("rCode").value = q; if (q.length === 4) open(q.toUpperCase()); }
+
+// ---------- Actions ----------
+const st = () => G.state;
+const sref = p => ref(db, "games/" + code + "/state" + (p ? "/" + p : ""));
+
+async function guarded(from, patch) {
+  return runTransaction(sref(), s => {
+    if (!s) return s;
+    if (from && !from.includes(s.phase)) return;
+    return Object.assign(s, typeof patch === "function" ? patch(s) : patch);
+  });
+}
+const announce = r => guarded(["lobby", "results"], { round: r, phase: "ready", phaseEnd: null });
+const startDebate = () => guarded(["ready"], s => ({ phase: "debate", phaseEnd: now() + debateSeconds(s.round, s.accel) * 1000 }));
+const openInput = () => guarded(["debate"], { phase: "input", phaseEnd: now() + WINDOW_SECONDS * 1000 });
+const addTime = sec => guarded(["debate", "input"], s => ({ phaseEnd: (s.phaseEnd || now()) + sec * 1000 }));
+const goFinal = () => guarded(["results"], { phase: "final", phaseEnd: null });
+const setAccel = v => update(sref(), { accel: v });
+const resetClock = () => update(sref(), { t0: now() });
+
+async function closeAndCompute() {
+  if (busy) return; busy = true;
+  try {
+    const tr = await guarded(["input"], { phase: "computing", phaseEnd: null });
+    if (!tr.committed) return;
+    const g = (await get(ref(db, "games/" + code))).val();
+    const r = g.state.round, n = g.config.n, evs = eventsOf(g.config);
+    const prevRes = (g.res && g.res[rid(r - 1)]) || {};
+    const teams = ids(n).map(id => {
+      const p = prevRes[id];
+      return {
+        id, raw: g.dec && g.dec[rid(r)] && g.dec[rid(r)][id] || null,
+        prev: p ? { price: p.price, qty: p.prep } : null,
+        status: Object.assign({ plancha: 0, hired: 0 }, g.status && g.status[id] || {})
+      };
+    });
+    const out = resolveRound(r, teams, evs);
+    const up = {};
+    up["games/" + code + "/res/" + rid(r)] = out.rows;
+    up["games/" + code + "/meta/" + rid(r)] = out.meta;
+    ids(n).forEach(id => { up["games/" + code + "/status/" + id] = out.status[id]; });
+    up["games/" + code + "/state/phase"] = "results";
+    up["games/" + code + "/state/phaseEnd"] = null;
+    await update(ref(db), up);
+  } finally { busy = false; }
+}
+
+// ---------- Rendu ----------
+const PHASE = { lobby: ["Accueil des équipes", ""], ready: ["Annonce", "warn"], debate: ["Débat et calculs — téléphones retournés", "warn"], input: ["Saisie des décisions", "go"], computing: ["Calcul en cours…", ""], results: ["Résultats", "go"], final: ["Classement final", "go"] };
+const roundName = r => r === 0 ? "Manche d'essai" : "Manche " + r;
+
+function render() {
+  const s = st(), n = G.config.n, r = s.round;
+  $("sub").textContent = G.config.n + " équipes · " + roundName(r) + (s.accel ? " · mode accéléré" : "");
+  $("roundNo").textContent = r === 0 ? "Essai" : r + " / 5";
+  const ph = PHASE[s.phase] || [s.phase, ""];
+  $("phasePill").textContent = ph[0]; $("phasePill").className = "pill " + ph[1];
+  renderEvent(); renderActions(); renderReperes(); renderLobby(); renderLive(); renderResults(); renderChart();
+  tick();
+}
+
+function renderEvent() {
+  const s = st(), evs = eventsOf(G.config), e = evs[s.round];
+  let h = "";
+  if (e && ["ready", "debate", "input", "computing"].includes(s.phase)) {
+    const i = EVENT_INFO[e];
+    h = `<div class="event"><b>ÉVÉNEMENT — ${esc(i.titre)}</b><div>${esc(i.texte)}</div></div>`;
+  }
+  $("eventBanner").innerHTML = h;
+}
+
+function renderActions() {
+  const s = st(), r = s.round, a = [];
+  const B = (id, txt, cls = "") => a.push(`<button id="${id}" class="${cls}">${txt}</button>`);
+  if (s.phase === "lobby") B("aAnn", "Annoncer la manche d'essai", "ok");
+  if (s.phase === "ready") B("aDeb", `Lancer le débat (${fmtClock(debateSeconds(r, s.accel))})`, "ok");
+  if (s.phase === "debate") { B("aInp", "Ouvrir la saisie maintenant", "ok"); B("aP1", "+ 1 min", "sec"); }
+  if (s.phase === "input") { B("aClo", "Clôturer et calculer", "on"); B("aP30", "+ 30 s", "sec"); }
+  if (s.phase === "results") {
+    if (r < 5) B("aNext", r === 0 ? "Passer à la manche 1" : `Manche suivante (${r + 1})`, "ok");
+    if (r >= 1) B("aFin", r < 5 ? "Arrêter ici : classement final" : "Classement final", r < 5 ? "sec" : "ok");
+  }
+  if (s.phase === "final") a.push(`<button id="aCsv" class="blue">Exporter les résultats (CSV)</button>`);
+  if (s.phase !== "final") a.push(`<label style="margin:0;display:flex;align-items:center;gap:6px"><input type="checkbox" id="aAcc" style="width:20px;height:20px" ${s.accel ? "checked" : ""}> Mode accéléré</label>`);
+  $("actions").innerHTML = a.join("");
+  const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
+  on("aAnn", () => announce(0)); on("aDeb", startDebate); on("aInp", openInput); on("aP1", () => addTime(60));
+  on("aClo", closeAndCompute); on("aP30", () => addTime(30)); on("aNext", () => announce(r + 1)); on("aFin", goFinal); on("aCsv", exportCsv);
+  const acc = $("aAcc"); if (acc) acc.onchange = () => setAccel(acc.checked);
+}
+
+function renderReperes() {
+  const s = st(), r = s.round, el = $("reperes");
+  const elapsed = (now() - s.t0) / 60000;
+  const planned = PLAN_END[r];
+  let h = `<div class="muted" style="font-size:14px">Séance : <b>${fmtHM(elapsed)}</b>`;
+  if (planned !== undefined && s.phase !== "lobby") {
+    const late = elapsed - planned;
+    h += ` · fin de la ${r === 0 ? "manche d'essai" : "manche " + r} prévue à ${fmtHM(planned)}`;
+    if (s.phase === "results") h += late > 1 ? ` · <b style="color:var(--bad)">retard ${Math.round(late)} min</b>` : late < -1 ? ` · <b style="color:var(--ok)">avance ${Math.round(-late)} min</b>` : " · à l'heure";
+  }
+  h += ` <button class="sec" id="rReset" style="padding:3px 8px;font-size:12px;margin-left:8px">Chrono séance à 0</button></div>`;
+  if (s.phase === "results") {
+    const late = elapsed - PLAN_END[r];
+    if (r === 2 && late > 5 && !s.accel) h += `<div class="event"><b>Repère 0:55 — plus de 5 min de retard.</b> Activez le <b>mode accéléré</b> (débat de 4 min ; au constat : chiffre d'affaires, résultat réel et écart seulement ; le reste sera complété à la séance suivante).</div>`;
+    if (r === 4 && elapsed > 85) h += `<div class="event"><b>Repère 1:19 — plus de 6 min de retard.</b> Vous pouvez <b>arrêter après la manche 4</b> (bouton « Arrêter ici : classement final ») : classement sur 4 manches. La manche 5 peut être jouée au début de la séance suivante : reprenez alors la partie avec le même code.</div>`;
+    if (r === 5) h += `<div class="muted" style="font-size:13px;margin-top:6px">Après le classement : débriefing (10 min) puis trace individuelle (10 min). Si le temps manque, reportez-les à la séance suivante.</div>`;
+  }
+  el.innerHTML = h;
+  const b = $("rReset"); if (b) b.onclick = resetClock;
+}
+
+function renderLobby() {
+  const s = st(), n = G.config.n, lobby = s.phase === "lobby";
+  $("lobbyBox").classList.toggle("hidden", !(lobby || s.phase === "ready" && s.round === 0));
+  $("teamList").innerHTML = ids(n).map((id, i) => {
+    const t = (G.teams || {})[id] || {};
+    return `<div class="slot ${t.name ? "" : "taken"}" style="border-left:6px solid ${TEAM_COLORS[i]}"><b>Équipe ${i + 1}</b><div>${t.name ? esc(t.name) : '<span class="muted">pas encore connectée</span>'}</div></div>`;
+  }).join("");
+  const evs = G.config.events || {};
+  const opts = [["none", "aucun"], ["viande", "Hausse de la viande"], ["orage", "Orage"], ["emplacement", "Hausse du droit d'emplacement"]];
+  $("evSel").innerHTML = [1, 2, 3, 4, 5].map(r => `<div style="min-width:190px"><label>Manche ${r}</label><select data-r="${r}" ${lobby ? "" : "disabled"}>${opts.map(o => `<option value="${o[0]}" ${(evs["r" + r] || "none") === o[0] ? "selected" : ""}>${o[1]}</option>`).join("")}</select></div>`).join("");
+  document.querySelectorAll("#evSel select").forEach(sel => { sel.onchange = () => set(ref(db, "games/" + code + "/config/events/r" + sel.dataset.r), sel.value); });
+}
+
+function renderLive() {
+  const s = st(), n = G.config.n, r = s.round, box = $("liveBox");
+  if (!["input", "debate", "ready", "computing"].includes(s.phase)) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const decs = (G.dec && G.dec[rid(r)]) || {};
+  const status = G.status || {};
+  let h = `<h2>${s.phase === "input" ? "Saisie en cours" : "Équipes"}</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">`;
+  ids(n).forEach((id, i) => {
+    const t = (G.teams || {})[id] || {}, d = decs[id], stt = status[id] || {};
+    const tags = (stt.plancha ? '<span class="tag pl">Plancha</span>' : "") + (stt.hired ? '<span class="tag sa">Salarié</span>' : "");
+    h += `<div class="slot" style="border-left:6px solid ${TEAM_COLORS[i]}"><b>${esc(t.name || "Équipe " + (i + 1))}</b> ${tags}<div>${s.phase === "input" ? (d ? '<span class="pos">✔ décisions validées</span>' : '<span class="muted">en attente…</span>') : (t.name ? "connectée" : '<span class="muted">pas connectée</span>')}</div></div>`;
+  });
+  box.innerHTML = h + "</div>";
+}
+
+const tagsOf = x => (x.buyPlancha ? '<span class="tag pl">Plancha achetée</span>' : x.plancha ? '<span class="tag pl">Plancha</span>' : "") +
+  (x.pub ? '<span class="tag pu">Pub</span>' : "") +
+  (x.prem ? '<span class="tag pr">Premium</span>' : x.premCand ? '<span class="tag no">Premium refusé</span>' : "") +
+  (x.hire ? '<span class="tag sa">Salarié embauché</span>' : x.hired ? '<span class="tag sa">Salarié</span>' : "") +
+  (x.reconduit ? '<span class="tag re">Reconduit</span>' : "");
+const cls = n => n > 0 ? "pos" : n < 0 ? "neg" : "";
+
+function renderResults() {
+  const s = st(), n = G.config.n, box = $("resBox"), res = resByRound(G);
+  const done = Object.keys(res).map(Number).sort((a, b) => a - b);
+  if (!done.length || s.phase === "lobby") { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const show = ["results", "final"].includes(s.phase) || (s.phase !== "input" && s.phase !== "computing");
+  if (viewRound === null || !done.includes(viewRound) || s.phase === "results") viewRound = done[done.length - 1];
+  const tot = totals(res, ids(n)), rows = res[viewRound] || {};
+  let h = `<div class="row between"><h2>Résultats</h2><label style="margin:0;display:flex;gap:6px;align-items:center" class="ctl"><input type="checkbox" id="kShow" style="width:20px;height:20px" ${showKey ? "checked" : ""}> Afficher le corrigé</label></div>`;
+  h += `<div class="tabs">${done.map(r => `<button data-v="${r}" class="${r === viewRound ? "act" : ""}">${r === 0 ? "Essai" : "Manche " + r}</button>`).join("")}<button data-v="final" class="${viewRound === "final" ? "act" : ""}">Classements</button></div>`;
+  if (viewRound === "final") h += rankings(res, tot);
+  else h += roundTable(res, tot, viewRound);
+  box.innerHTML = h;
+  box.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { viewRound = b.dataset.v === "final" ? "final" : Number(b.dataset.v); renderResults(); });
+  const k = $("kShow"); if (k) k.onchange = () => { showKey = k.checked; renderResults(); };
+}
+
+function roundTable(res, tot, r) {
+  const n = G.config.n, rows = res[r] || {}, meta = (G.meta && G.meta[rid(r)]) || {};
+  const sorted = ids(n).slice().sort((a, b) => (rows[b] ? rows[b].result : -1e9) - (rows[a] ? rows[a].result : -1e9));
+  let h = `<div class="muted" style="font-size:13px;margin-bottom:6px">${r === 0 ? "Manche d'essai : non comptée au classement." : ""} ${meta.avgPrice ? "Prix moyen de la manche : " + String(meta.avgPrice).replace(".", ",") + " €." : ""}</div>`;
+  h += `<table><tr><th>Équipe</th><th class="n">Prix</th><th class="n">Préparés</th><th>Options</th><th class="n">Vendus</th><th class="n">Invendus</th><th class="n">Résultat prévu</th><th class="n">Résultat réel</th><th class="n">Écart</th><th class="n">Pts</th><th class="n">Cumul</th>${showKey ? '<th class="n">Charges fixes</th><th class="n">Coût var./repas</th><th class="n">Marge/repas</th><th class="n">Seuil</th><th class="n">CA</th><th class="n">Coût invendus</th>' : ""}</tr>`;
+  sorted.forEach(id => {
+    const x = rows[id]; if (!x) return;
+    const t = (G.teams || {})[id] || {}, i = teamNo(id) - 1;
+    const gap = x.gap == null ? null : x.gap, cum = tot[id].byRound[r];
+    h += `<tr><td><span style="color:${TEAM_COLORS[i]}">●</span> <b>${esc(t.name || "Équipe " + (i + 1))}</b></td><td class="n">${x.price} €</td><td class="n">${x.prep}</td><td>${tagsOf(x)}</td><td class="n">${x.vendus}</td><td class="n">${x.invendus}</td><td class="n">${x.forecast == null ? "—" : signed(x.forecast)}</td><td class="n ${cls(x.result)}">${signed(x.result)}</td><td class="n">${gap == null ? "—" : eur(gap)}</td><td class="n">${r === 0 ? "—" : x.pts}</td><td class="n ${cls(cum || 0)}">${r === 0 ? "—" : signed(cum || 0)}</td>`;
+    if (showKey) h += `<td class="n">${eur(Math.round(x.cf))}</td><td class="n">${String(x.cvUnit.toFixed(2)).replace(".", ",")} €</td><td class="n">${String(x.marge.toFixed(2)).replace(".", ",")} €</td><td class="n">${x.sr == null ? "—" : x.sr}</td><td class="n">${eur(x.ca)}</td><td class="n">${eur(Math.round(x.cout_invendus * 100) / 100)}</td>`;
+    h += "</tr>";
+  });
+  return `<div style="overflow-x:auto">${h}</table></div>`;
+}
+
+function rankings(res, tot) {
+  const n = G.config.n, list = ids(n);
+  const byRes = list.slice().sort((a, b) => tot[b].cum - tot[a].cum);
+  const byPts = list.slice().sort((a, b) => tot[b].pts - tot[a].pts || tot[b].cum - tot[a].cum);
+  const nm = id => esc(((G.teams || {})[id] || {}).name || "Équipe " + teamNo(id));
+  const medal = i => ["🥇", "🥈", "🥉"][i] || (i + 1) + "e";
+  const played = Object.keys(res).filter(k => Number(k) > 0).length;
+  return `<div class="muted" style="margin-bottom:8px">Classements sur ${played} manche${played > 1 ? "s" : ""} comptée${played > 1 ? "s" : ""}.</div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px">
+  <div><h2>Classement principal : résultat cumulé</h2><table>${byRes.map((id, i) => `<tr><td>${medal(i)}</td><td><span style="color:${TEAM_COLORS[teamNo(id) - 1]}">●</span> <b>${nm(id)}</b></td><td class="n ${cls(tot[id].cum)}">${signed(tot[id].cum)}</td></tr>`).join("")}</table></div>
+  <div><h2>Meilleurs calculateurs : points de précision</h2><table>${byPts.map((id, i) => `<tr><td>${medal(i)}</td><td><span style="color:${TEAM_COLORS[teamNo(id) - 1]}">●</span> <b>${nm(id)}</b></td><td class="n">${tot[id].pts} pts</td></tr>`).join("")}</table></div></div>`;
+}
+
+function renderChart() {
+  const s = st(), n = G.config.n, res = resByRound(G), box = $("chartBox");
+  const rs = Object.keys(res).map(Number).filter(r => r > 0).sort((a, b) => a - b);
+  if (!rs.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const tot = totals(res, ids(n));
+  let all = []; ids(n).forEach(id => rs.forEach(r => all.push(tot[id].byRound[r] || 0)));
+  const mn = Math.min(0, ...all), mx = Math.max(0, ...all), W = 900, H = 240, L = 60, Rr = 20, T = 14, Bt = 28;
+  const x = r => L + (rs.length === 1 ? (W - L - Rr) / 2 : (r - rs[0]) / (rs[rs.length - 1] - rs[0]) * (W - L - Rr));
+  const y = v => T + (mx - v) / ((mx - mn) || 1) * (H - T - Bt);
+  let sv = `<svg class="chart" viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W - Rr}" y1="${y(0)}" y2="${y(0)}" stroke="#2c4468"/>`;
+  [mn, 0, mx].forEach(v => { sv += `<text x="4" y="${y(v) + 4}">${Math.round(v).toLocaleString("fr-FR")} €</text>`; });
+  rs.forEach(r => { sv += `<text x="${x(r)}" y="${H - 8}" text-anchor="middle">M${r}</text>`; });
+  ids(n).forEach((id, i) => {
+    const pts = rs.map(r => [x(r), y(tot[id].byRound[r] || 0)]);
+    sv += `<polyline fill="none" stroke="${TEAM_COLORS[i]}" stroke-width="3" points="${pts.map(p => p.join(",")).join(" ")}"/>` + pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${TEAM_COLORS[i]}"/>`).join("");
+  });
+  box.innerHTML = `<h2>Résultat cumulé par équipe</h2>${sv}</svg><div class="row" style="margin-top:6px">${ids(n).map((id, i) => `<span><span style="color:${TEAM_COLORS[i]}">●</span> ${esc(((G.teams || {})[id] || {}).name || "Équipe " + (i + 1))}</span>`).join("")}</div>`;
+}
+
+function exportCsv() {
+  const n = G.config.n, res = resByRound(G);
+  const L = [["manche", "équipe", "prix", "préparés", "plancha", "pub", "premium", "salarié", "vendus", "invendus", "résultat prévu", "résultat réel", "écart", "points", "charges fixes", "coût variable unitaire", "seuil (repas)"].join(";")];
+  Object.keys(res).map(Number).sort((a, b) => a - b).forEach(r => ids(n).forEach(id => {
+    const x = res[r][id]; if (!x) return;
+    const nm = ((G.teams || {})[id] || {}).name || "Équipe " + teamNo(id);
+    L.push([r, nm, x.price, x.prep, x.plancha ? 1 : 0, x.pub ? 1 : 0, x.prem ? 1 : 0, x.hired ? 1 : 0, x.vendus, x.invendus, x.forecast == null ? "" : x.forecast, x.result, x.gap == null ? "" : x.gap, x.pts, Math.round(x.cf), String(x.cvUnit).replace(".", ","), x.sr == null ? "" : x.sr].join(";"));
+  }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + L.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = "foodtrucks_" + code + ".csv"; a.click();
+}
+
+// ---------- Chronomètre ----------
+function tick() {
+  if (!G) return;
+  const s = st();
+  const left = s.phaseEnd ? (s.phaseEnd - now()) / 1000 : null;
+  const timed = ["debate", "input"].includes(s.phase);
+  $("clock").textContent = timed && left !== null ? fmtClock(left) : "";
+  $("clockLbl").textContent = s.phase === "debate" ? "avant l'ouverture de la saisie" : s.phase === "input" ? "pour saisir et valider" : "";
+  $("clock").style.color = timed && left !== null && left <= 10 ? "var(--bad)" : "";
+  const elapsed = (now() - s.t0) / 60000;
+  $("sessionClock").textContent = "Séance : " + fmtHM(elapsed);
+  if (timed && left !== null && left <= 0) {
+    if (s.phase === "debate") openInput();
+    else if (s.phase === "input") closeAndCompute();
+  }
+}
+setInterval(tick, 400);
+</script>
+</body>
+</html>

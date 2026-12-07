@@ -1,0 +1,22 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "games": {
+      "$code": {
+        ".read": "$code.matches(/^[A-Z2-9]{4}$/)",
+        ".write": "$code.matches(/^[A-Z2-9]{4}$/)",
+        "state": {
+          ".validate": "newData.hasChildren(['round','phase']) && newData.child('round').isNumber() && newData.child('round').val() >= 0 && newData.child('round').val() <= 5"
+        },
+        "teams": {
+          "$t": {
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 24"
+            }
+          }
+        }
+      }
+    }
+  }
+}
