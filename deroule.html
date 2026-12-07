@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOOD TRUCKS — Déroulé professeur (MSDGN D5)</title>
+<style>
+  :root{--t:#1F4E5A;--b:#2E86AB;--lt:#EAF4F7;--amb:#C9912B;--lamb:#FBF3E0;--txt:#222}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;color:var(--txt);background:#fff}
+  .wrap{max-width:980px;margin:0 auto;padding:20px}
+  .banner{background:var(--t);color:#fff;padding:14px 18px;border-radius:8px}
+  .banner h1{margin:0;font-size:22px}.banner p{margin:4px 0 0;font-size:14px;opacity:.9}
+  h2{color:var(--t);border-bottom:2px solid var(--t);padding-bottom:4px;margin-top:28px}
+  .links{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+  a.btn{display:block;text-decoration:none;color:var(--txt);background:var(--lt);border:2px solid var(--b);border-radius:10px;padding:12px 14px}
+  a.btn b{display:block;color:var(--t);font-size:17px}a.btn span{font-size:13px}
+  a.btn.main{background:#fff;border-color:var(--t)}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  th{background:var(--b);color:#fff;text-align:left;padding:8px}
+  td{border-bottom:1px solid #ddd;padding:8px;vertical-align:top}
+  td:first-child{white-space:nowrap;font-weight:bold;width:96px}
+  td a{color:var(--t);font-weight:bold}
+  .box{background:var(--lamb);border:2px solid var(--amb);border-radius:10px;padding:12px 16px;margin-top:14px}
+  ul{margin:6px 0;padding-left:20px} li{margin:4px 0}
+  @media print{a.btn{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner"><h1>Déroulé professeur — Dossier 5 : le jeu des food trucks</h1><p>MSDGN · seuil de rentabilité · une séance de 2 h, classe par classe, en groupes</p></div>
+
+  <h2>Liens à ouvrir</h2>
+  <div class="links">
+    <a class="btn main" href="prof.html" target="_blank"><b>① Écran professeur</b><span>À projeter. « Nouvelle partie » (nombre d'équipes) ou « Reprendre une partie » avec le code.</span></a>
+    <a class="btn main" href="equipe.html" target="_blank"><b>② Page équipe</b><span>Pour les téléphones des capitaines. Le code de la partie est saisi sur la page.</span></a>
+    <a class="btn" href="index.html" target="_blank"><b>Accueil du jeu</b><span>Deux boutons : équipe et professeur.</span></a>
+    <a class="btn" href="https://console.firebase.google.com/project/foodtrucks-simulation/database" target="_blank"><b>Firebase — base de données</b><span>Règles et données (seulement en cas de problème).</span></a>
+    <a class="btn" href="https://github.com/fredericmarchand-collab/foodtrucks" target="_blank"><b>GitHub — dépôt du site</b><span>Fichiers sources.</span></a>
+  </div>
+  <p style="font-size:13px">Adresse à retenir sur l'ordinateur du lycée : <b>fredericmarchand-collab.github.io/foodtrucks/deroule.html</b> (à mettre en favori).</p>
+
+  <h2>Avant la séance</h2>
+  <ul>
+    <li>Imprimés : un <b>livret du joueur</b> et une <b>trace individuelle</b> par élève ; une <b>fiche de groupe</b> (recto verso) par équipe ; la version professeur sous la main.</li>
+    <li>Équipes composées à l'avance (5 équipes pour environ 22 élèves) ; rôles à attribuer.</li>
+    <li>Règles Firebase collées dans le projet <i>foodtrucks-simulation</i> (fin du mode test).</li>
+    <li>Un essai la veille avec 2 téléphones ; vérifier que le réseau du lycée laisse passer Firebase.</li>
+    <li>Une partie par classe : ouvrir une nouvelle partie pour chaque classe, noter le code.</li>
+  </ul>
+
+  <h2>Séance de 2 h</h2>
+  <table>
+    <tr><th>Temps</th><th>Déroulé</th><th>Écran professeur</th></tr>
+    <tr><td>0:00–0:10</td><td>Installation, connexion des équipes (code, numéro, nom du food truck), rôles.</td><td><a href="prof.html" target="_blank">①</a> « Nouvelle partie »</td></tr>
+    <tr><td>0:10–0:25</td><td>Phase Explication (livret) puis <b>manche d'essai</b> : prix et quantité seulement. Observation : 3 remarques notées sur la fiche de groupe.</td><td>« Annoncer la manche d'essai », puis « Lancer le débat »</td></tr>
+    <tr><td>0:25–0:40</td><td><b>Manche 1</b> (15 min) : plancha disponible.</td><td>« Manche suivante »</td></tr>
+    <tr><td>0:40–0:55</td><td><b>Manche 2</b> (15 min) : + publicité, salarié ; dernière chance pour la plancha. <b>Repère 0:55.</b></td><td>Mode accéléré si plus de 5 min de retard</td></tr>
+    <tr><td>0:55–1:07</td><td><b>Manche 3</b> (12 min) : + emplacement premium (tirage au sort si besoin). Hausse de la viande.</td><td>Événement affiché automatiquement</td></tr>
+    <tr><td>1:07–1:19</td><td><b>Manche 4</b> (12 min) : orage. <b>Repère 1:19.</b></td><td>Arrêter ici si plus de 6 min de retard</td></tr>
+    <tr><td>1:19–1:31</td><td><b>Manche 5</b> (12 min) : hausse du droit d'emplacement.</td><td></td></tr>
+    <tr><td>1:31–1:35</td><td>Classements : résultat cumulé et meilleurs calculateurs.</td><td>« Classement final », onglet Classements</td></tr>
+    <tr><td>1:35–1:45</td><td>Débriefing collectif (questions du guide professeur).</td><td>Case « Afficher le corrigé »</td></tr>
+    <tr><td>1:45–1:55</td><td><b>Trace individuelle</b> : 10 min, seul, sans téléphone.</td><td>« Exporter les résultats (CSV) » en fin de séance</td></tr>
+  </table>
+
+  <div class="box"><b>Si la séance déborde.</b>
+    <ul>
+      <li>La saisie se ferme seule au bout de 2 min et reconduit les décisions précédentes : seul le débat s'allonge.</li>
+      <li><b>0:55</b>, plus de 5 min de retard : cocher « Mode accéléré » (débat de 4 min ; constat réduit au chiffre d'affaires, au résultat réel et à l'écart).</li>
+      <li><b>1:19</b>, plus de 6 min de retard : « Arrêter ici : classement final » ; la manche 5 se joue au début de la séance suivante, ou est abandonnée.</li>
+      <li><b>1:45</b> : débriefing et trace individuelle reportés à la séance suivante.</li>
+      <li>La partie est sauvegardée : « Reprendre une partie » avec le <b>même code</b> et les mêmes équipes ; les fiches de groupe restent en classe.</li>
+    </ul>
+  </div>
+
+  <h2>Pendant la partie</h2>
+  <ul>
+    <li>Lire l'événement à voix haute à l'annonce. L'orage est annoncé sans chiffre.</li>
+    <li>Téléphones retournés pendant le débat ; un seul téléphone par équipe, celui du capitaine-saisie.</li>
+    <li>Une équipe qui change de téléphone : même code, même numéro d'équipe.</li>
+    <li>Une panne de téléphone : « + 30 s » seulement ; sinon la reconduction s'applique.</li>
+  </ul>
+</div>
+</body>
+</html>
