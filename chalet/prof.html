@@ -40,6 +40,7 @@
       <div class="mission" style="margin-top:12px"><b>🎯 Mission :</b> faire le plus grand <b>résultat</b> sur les 6 jours = chiffre d'affaires − coût de toute la marchandise achetée. Ce qui reste invendu le 24 au soir est perdu. Vente à perte interdite (prix ≥ coût d'achat). Les prix affichés aux élèves sont ceux constatés sur le marché : à eux de fixer leurs prix et de saisir leur prévision d'unités. Second classement : la meilleure prévision.</div>
       <div class="row ctl" id="actions" style="margin-top:12px"></div>
     </div>
+    <div id="lessonBox"></div>
     <div id="teamsBox"></div>
     <div id="roundBox"></div>
     <div id="rankBox"></div>
@@ -49,7 +50,7 @@
 
 <script type="module">
 import { db, ref, onValue, set, update, get, esc, newCode, now, fmtClock, tid, teamNo, rk, COLORS, num, money, signed, WINDOW, resByR, teamIds, titres } from "./ch-core.js";
-import { PRODUCTS, DAYS, EVENTS, startStock, effective, resolveRound, stockBefore, totals, rankings, stockCost, validate } from "./ch-model.js";
+import { PRODUCTS, DAYS, EVENTS, LESSONS, LESSON_INTRO, startStock, effective, resolveRound, stockBefore, totals, rankings, stockCost, validate } from "./ch-model.js";
 import { snow } from "../hotte/snow.js";
 import qrcode from "../hotte/qrcode.mjs";
 snow(22);
@@ -129,9 +130,15 @@ function render() {
   // équipes
   $("teamsBox").innerHTML = s.phase === "lobby" || s.phase === "input" ? `<div class="box"><h2>Équipes</h2><div class="row">${Array.from({ length: nT }, (_, i) => { const t = G.teams && G.teams[tid(i + 1)]; const decDone = G.dec && G.dec[rk(r)] && G.dec[rk(r)][tid(i + 1)]; return `<span class="pill" style="border-color:${COLORS[i]};opacity:${t ? 1 : .35}">${t ? esc(t.name) : "équipe " + (i + 1) + " : libre"}${s.phase === "input" && t ? (decDone ? " ✔" : " …") : ""}</span>`; }).join("")}</div></div>` : "";
 
-  renderRound(ids, R); renderRank(ids, R); renderFinal(ids, R);
+  renderLesson(); renderRound(ids, R); renderRank(ids, R); renderFinal(ids, R);
 }
 
+function renderLesson() {
+  const s = G.state, box = $("lessonBox");
+  const L = s.phase === "lobby" || (s.phase === "input" && s.round === 0) ? LESSON_INTRO : s.phase === "results" ? LESSONS[s.round] : null;
+  if (!L || s.phase === "final") { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="box" style="border:2px solid var(--gold)"><div class="muted">${s.phase === "results" ? "Leçon du jour : à lire avec la classe avant le jour suivant" : "Cours express : à présenter avant d'ouvrir"}</div><div style="font-size:24px;font-weight:900;color:var(--gold);margin:4px 0 8px">${L.icon} ${esc(L.titre)}</div><div style="font-size:18px"><b>À retenir :</b> ${esc(L.notion)}</div><div style="font-size:18px;margin-top:10px"><b>💡 Recommandation :</b> ${esc(L.reco)}</div></div>`;
+}
 function nameOf(id) { return (G.teams[id] && G.teams[id].name) || id; }
 function renderRound(ids, R) {
   const s = G.state, box = $("roundBox");

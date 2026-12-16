@@ -31,7 +31,7 @@
 
 <script type="module">
 import { db, ref, onValue, set, runTransaction, get, esc, now, fmtClock, tid, teamNo, rk, COLORS, num, money, signed, resByR, teamIds, titres } from "./ch-core.js";
-import { PRODUCTS, DAYS, EVENTS, effective, stockBefore, totals, rankings, validate, priceMin, priceMax, leftCost } from "./ch-model.js";
+import { PRODUCTS, DAYS, EVENTS, LESSONS, LESSON_INTRO, effective, stockBefore, totals, rankings, validate, priceMin, priceMax, leftCost } from "./ch-model.js";
 import { snow } from "../hotte/snow.js";
 snow(24);
 const $ = id => document.getElementById(id);
@@ -82,8 +82,11 @@ function render() {
   const s = G.state, nk = s.phase + ":" + s.round + (s.phase === "results" ? ":" + Object.keys(G.res || {}).length : "");
   if (s.phase === "input") { if (key !== nk) { key = nk; $("body").innerHTML = inputView(); bind(); } return; }
   key = nk;
-  $("body").innerHTML = s.phase === "lobby" ? mission() + `<div class="box" style="margin-top:10px"><b>Bienvenue dans votre chalet !</b><div class="muted">Observez votre stock. Le marché ouvre bientôt : gardez cet écran ouvert.</div></div>` + stockBox(0)
+  $("body").innerHTML = s.phase === "lobby" ? mission() + `<div class="box" style="margin-top:10px"><b>Bienvenue dans votre chalet !</b><div class="muted">Observez votre stock. Le marché ouvre bientôt : gardez cet écran ouvert.</div></div>` + lessonBox(LESSON_INTRO, "Cours express") + stockBox(0)
     : s.phase === "results" ? resultsView() : finalView();
+}
+function lessonBox(L, title) {
+  return `<div class="box" style="border:2px solid var(--gold)"><div class="muted" style="font-size:13px">${title}</div><div style="font-size:19px;font-weight:900;color:var(--gold);margin:2px 0 6px">${L.icon} ${esc(L.titre)}</div><div><b>À retenir :</b> ${esc(L.notion)}</div><div style="margin-top:8px"><b>💡 Recommandation :</b> ${esc(L.reco)}</div></div>`;
 }
 function stockBox(r) {
   const st = stockBefore(me, r, R());
@@ -94,7 +97,7 @@ function inputView() {
   const s = G.state, r = s.round, ev = EVENTS[s.ev] || EVENTS.none, st = stockBefore(me, r, R()), prev = prevDec(r);
   const mine = G.dec && G.dec[rk(r)] && G.dec[rk(r)][me], base = effective(mine, prev);
   const mk = R()[r - 1] && R()[r - 1][me] && R()[r - 1][me].avgP;
-  let h = (r === 0 ? mission() : "") + `<div class="box" style="margin-top:10px"><div class="row between"><div><div class="muted">Jour ${r + 1} sur 6</div><div style="font-size:26px;font-weight:900;color:var(--gold)">${esc(DAYS[r].label)}</div><div class="muted">${esc(DAYS[r].note)}</div></div><div style="text-align:right;font-size:46px">${ev.icon}<div class="muted" style="font-size:13px">${esc(ev.label)}</div></div></div></div>`;
+  let h = (r === 0 ? mission() + lessonBox(LESSON_INTRO, "Cours express") : "") + `<div class="box" style="margin-top:10px"><div class="row between"><div><div class="muted">Jour ${r + 1} sur 6</div><div style="font-size:26px;font-weight:900;color:var(--gold)">${esc(DAYS[r].label)}</div><div class="muted">${esc(DAYS[r].note)}</div></div><div style="text-align:right;font-size:46px">${ev.icon}<div class="muted" style="font-size:13px">${esc(ev.label)}</div></div></div></div>`;
   h += PRODUCTS.map(p => {
     const v = draft[p.id] !== undefined && draft.r === r ? draft[p.id] : (mine && mine.prices && mine.prices[p.id] !== undefined ? mine.prices[p.id] : "");
     const mkt = mk ? mk[p.id] : p.ref;
@@ -132,6 +135,9 @@ function resultsView() {
   let h = `<div class="box"><div class="muted">${ev.icon} ${esc(DAYS[r].label)}</div><div style="font-size:22px;font-weight:900">Vous avez vendu <span style="color:var(--gold)">${L.units}</span> articles <span class="muted" style="font-size:15px">(prévu : ${L.forecast})</span></div><div style="margin-top:6px">Chiffre d'affaires <b>${money(L.rev)}</b> · marge du jour <b style="color:var(--ok)">${signed(L.margin)}</b></div></div>`;
   h += `<div class="box"><table><tr><th></th><th class="n">Votre prix</th><th class="n">Marché</th><th class="n">Vendus</th><th class="n">Reste</th></tr>${PRODUCTS.map(p => `<tr><td>${p.emoji} ${p.name}</td><td class="n">${num(L.prices[p.id])} €</td><td class="n muted">${num(L.avgP[p.id])} €</td><td class="n">${L.sold[p.id]}</td><td class="n"><b>${L.stockAfter[p.id]}</b></td></tr>`).join("")}</table></div>`;
   h += `<div class="box"><b>🏆 Classement : ${rank}e sur ${ids.length}</b><table style="margin-top:6px">${byRes.map((id, i) => `<tr style="${id === me ? "background:rgba(244,197,66,.15)" : ""}"><td>${i + 1}</td><td style="color:${COLORS[teamNo(id) - 1]}"><b>${esc(G.teams[id].name)}</b></td><td class="n">${signed(T[id].result)}</td></tr>`).join("")}</table><div class="muted" style="font-size:13px;margin-top:4px">Résultat = marge cumulée − coût du stock restant. Prévisions : vous êtes ${byFc.indexOf(me) + 1}e.</div></div>`;
+  const stB = stockBefore(me, r, RR), totB = PRODUCTS.reduce((a, p) => a + stB[p.id], 0);
+  h += `<div class="box">📦 <b>Taux d'écoulement du jour : ${totB ? Math.round(L.units / totB * 100) : 0} %</b> <span class="muted">(${L.units} vendus sur ${totB} en stock). Écart avec votre prévision : <b>${L.err} unités</b>.</span></div>`;
+  h += lessonBox(LESSONS[r], r < 5 ? "Leçon du jour " + (r + 1) + " : " + DAYS[r].label : "Leçon finale");
   return h + `<div class="muted" style="text-align:center">${r < 5 ? "Attendez l'ouverture du jour suivant…" : "Dernier jour terminé : attendez le palmarès."}</div>`;
 }
 function finalView() {

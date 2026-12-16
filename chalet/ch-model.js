@@ -103,3 +103,24 @@ export function rankings(ids, T) {
   const byFc = ids.slice().sort((a, b) => T[a].err - T[b].err);
   return { byRes, byFc };
 }
+
+// ---------- Leçons du jour (notions de cours) ----------
+export const LESSON_INTRO = {
+  icon: "📘", titre: "Avant d'ouvrir : coût, prix et marge",
+  notion: "Marge unitaire = prix de vente − coût d'achat. Le coût d'achat est le prix plancher : en dessous, c'est une vente à perte (interdite). Le prix « constaté sur le marché » est un repère de la concurrence, pas une obligation.",
+  reco: "Pour chaque produit, calculez votre marge par pièce avant de fixer le prix. Rappel : le stock est déjà payé, donc ce qui reste invendu le 24 est une perte sèche."
+};
+export const LESSONS = [
+  { icon: "📉", titre: "Le prix et la demande (élasticité)", notion: "Quand le prix monte, la demande baisse ; quand il baisse, elle augmente. L'élasticité-prix mesure cette sensibilité : plus elle est forte, plus une hausse de prix fait perdre de clients.",
+    reco: "Comparez vos ventes à votre prévision. Beaucoup plus vendu que prévu : votre prix était sans doute trop bas, vous pouviez gagner plus par pièce. Beaucoup moins : il était trop haut." },
+  { icon: "🎯", titre: "Prévoir ses ventes : l'écart prévision / réalité", notion: "Écart = |prévision − ventes réelles|. Le taux d'écoulement = unités vendues ÷ stock disponible. Une bonne prévision permet de calibrer le stock et le prix.",
+    reco: "Calculez votre taux d'écoulement de deux jours. Au rythme actuel, votre stock durera-t-il jusqu'au jeudi 24 ? Ni trop tôt (rupture), ni trop tard (invendus)." },
+  { icon: "🌦️", titre: "Les jours creux et le coût d'opportunité", notion: "Une unité vendue un jour calme à bas prix ne pourra plus être vendue le jour du pic à prix fort : c'est le coût d'opportunité. Brader n'est pas toujours rentable quand la demande est faible.",
+    reco: "Gardez-vous du stock pour le pic ? Si vous bradez en semaine, vous risquez la rupture avant le 24. Si vous ne bradez pas, vous gardez des invendus : arbitrez." },
+  { icon: "📦", titre: "Rupture de stock ou invendus ?", notion: "Deux coûts s'opposent. La rupture : ventes perdues et clients déçus. L'invendu : marchandise payée et perdue. Le bon niveau de stock et de prix minimise les deux.",
+    reco: "Divisez votre stock restant par le nombre de jours qui restent. Comparez avec vos ventes quotidiennes : devez-vous monter ou baisser vos prix pour finir à zéro le 24 ?" },
+  { icon: "✈️", titre: "Le yield management (prix dynamique)", notion: "Les compagnies aériennes, les hôtels et les trains adaptent leurs prix à la demande et au stock restant : plus c'est demandé et rare, plus c'est cher. C'est le yield management (ou revenue management).",
+    reco: "Demain (le 24), la demande est à son maximum et votre stock est limité. Quel prix permet de vendre tout votre stock sans le brader ? Regardez le prix moyen du marché." },
+  { icon: "🎄", titre: "Bilan : le prix juste n'existe pas", notion: "Le bon prix dépend du moment, de la concurrence, du stock et de la demande. Les meilleurs chalets ont adapté leurs prix jour après jour et réduit l'écart entre prévision et réalité.",
+    reco: "Au palmarès, comparez votre stratégie à celle du vainqueur : quel jour a-t-il augmenté ses prix, et quel jour les a-t-il baissés ?" }
+];
