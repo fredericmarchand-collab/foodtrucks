@@ -50,6 +50,7 @@
 <script type="module">
 import { db, ref, onValue, set, update, get, esc, eur, newCode, now, CATALOGUE, DAYS, RARETE, makeItems, priceOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
 import { snow } from "./snow.js";
+import qrcode from "./qrcode.mjs";
 snow(24);
 const $ = id => document.getElementById(id);
 let code = null, G = null, view = "live";
@@ -71,7 +72,7 @@ function open(c) {
   $("start").classList.add("hidden"); $("game").classList.remove("hidden"); $("code").textContent = c;
   const url = location.href.replace(/prof\.html.*$/, "") + "index.html?code=" + c;
   $("url").textContent = url;
-  $("qr").innerHTML = `<img alt="QR code" width="130" height="130" style="background:#fff;padding:6px;border-radius:10px" src="https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(url)}">`;
+  try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("qr").innerHTML = '<div style="background:#fff;padding:8px;border-radius:10px;line-height:0">' + qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace("<svg", '<svg width="150" height="150"') + "</div>"; } catch (e) { $("qr").textContent = ""; }
   onValue(ref(db, "hotte/" + c), s => { G = s.val(); if (G) render(); });
 }
 const sref = () => ref(db, "hotte/" + code + "/state");
