@@ -17,17 +17,18 @@ export const ELAST = 1.5, SHARE_EXP = 3, SPILL = 0.5, STEP = 0.5;
 export const SUMF = DAYS.reduce((s, d) => s + d.f, 0);
 export const DEMAND_MULT = 1.3;
 export const baseDemand = p => DEMAND_MULT * p.stock / SUMF;   // par équipe et par jour (facteur 1) au prix de référence : 30 % de plus que le stock sur la durée
-export const priceMin = p => Math.max(STEP, p.ref * 0.4), priceMax = p => p.ref * 2.5;
+export const priceMin = p => p.cost, priceMax = p => p.ref * 2.5;   // vente à perte interdite : prix >= coût d'achat
 
 export function validate(dec) {
   const err = [];
   PRODUCTS.forEach(p => {
     const v = Number(dec && dec.prices && dec.prices[p.id]);
-    if (!isFinite(v) || v <= 0) err.push("Prix manquant : " + p.name);
-    else if (v < priceMin(p) || v > priceMax(p)) err.push(p.name + " : prix entre " + priceMin(p) + " € et " + priceMax(p) + " €");
+    if (!isFinite(v) || v <= 0) err.push("Fixez votre prix : " + p.name);
+    else if (v < priceMin(p)) err.push(p.name + " : vente à perte interdite, le prix doit être au moins " + priceMin(p) + " € (votre coût d'achat)");
+    else if (v > priceMax(p)) err.push(p.name + " : prix trop élevé (maximum " + priceMax(p) + " €)");
   });
   const f = Number(dec && dec.forecast);
-  if (!isFinite(f) || f < 0 || dec.forecast === "" || dec.forecast == null) err.push("Prévision de ventes manquante");
+  if (!isFinite(f) || f < 0 || dec.forecast === "" || dec.forecast == null) err.push("Indiquez le nombre d'unités que vous pensez vendre");
   return err;
 }
 export const startStock = () => { const o = {}; PRODUCTS.forEach(p => { o[p.id] = p.stock; }); return o; };

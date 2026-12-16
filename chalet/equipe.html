@@ -73,7 +73,7 @@ function tickClock() {
   const b = document.getElementById("bSend"); if (b && s.phase === "input" && s.endAt - now() <= 0) { b.disabled = true; b.textContent = "Temps écoulé"; }
 }
 function mission() {
-  return `<div class="mission"><b>🎯 Votre mission</b><div style="margin-top:4px">Vous avez payé tout votre stock au départ. Chaque jour, <b>fixez vos prix</b> et <b>prévoyez vos ventes</b>. Votre résultat = ce que vous encaissez − le coût de toute la marchandise. <b>Le soir du 24, ce qui reste est perdu.</b> Meilleur résultat : vous gagnez le marché. Meilleure prévision : titre du Devin.</div></div>`;
+  return `<div class="mission"><b>🎯 Votre mission</b><div style="margin-top:4px">Vous avez payé tout votre stock au départ. Chaque jour, <b>fixez vos prix</b> et <b>indiquez combien d'unités vous pensez vendre</b>. Les prix affichés sont ceux <b>constatés sur le marché</b> : ce ne sont pas les vôtres, à vous de les modifier. <b>Vente à perte interdite</b> : votre prix doit rester au moins égal à votre coût d'achat. Votre résultat = ce que vous encaissez − le coût de toute la marchandise. <b>Le soir du 24, ce qui reste est perdu.</b> Meilleur résultat : vous gagnez le marché. Meilleure prévision : titre du Devin.</div></div>`;
 }
 
 function render() {
@@ -96,13 +96,14 @@ function inputView() {
   const mk = R()[r - 1] && R()[r - 1][me] && R()[r - 1][me].avgP;
   let h = (r === 0 ? mission() : "") + `<div class="box" style="margin-top:10px"><div class="row between"><div><div class="muted">Jour ${r + 1} sur 6</div><div style="font-size:26px;font-weight:900;color:var(--gold)">${esc(DAYS[r].label)}</div><div class="muted">${esc(DAYS[r].note)}</div></div><div style="text-align:right;font-size:46px">${ev.icon}<div class="muted" style="font-size:13px">${esc(ev.label)}</div></div></div></div>`;
   h += PRODUCTS.map(p => {
-    const v = draft[p.id] !== undefined && draft.r === r ? draft[p.id] : base.prices[p.id];
-    return `<div class="gift" style="margin-bottom:10px;align-items:flex-start"><div class="em">${p.emoji}</div><div style="flex:1"><b>${p.name}</b><div class="muted">coût ${num(p.cost)} € · prix habituel ${num(p.ref)} €${mk ? " · prix moyen hier : " + num(mk[p.id]) + " €" : ""}</div><div class="row" style="margin-top:6px"><div style="width:120px"><input class="pin" data-p="${p.id}" type="number" inputmode="decimal" step="0.5" min="${priceMin(p)}" max="${priceMax(p)}" value="${v}"></div><span>€</span><span class="muted" id="m_${p.id}"></span></div></div><div style="text-align:right"><div class="muted" style="font-size:12px">en stock</div><div class="price">${st[p.id]}</div></div></div>`;
+    const v = draft[p.id] !== undefined && draft.r === r ? draft[p.id] : (mine && mine.prices && mine.prices[p.id] !== undefined ? mine.prices[p.id] : "");
+    const mkt = mk ? mk[p.id] : p.ref;
+    return `<div class="gift" style="margin-bottom:10px;align-items:flex-start"><div class="em">${p.emoji}</div><div style="flex:1"><b>${p.name}</b><div class="muted">votre coût d'achat : <b>${num(p.cost)} €</b> (prix minimum)</div><div style="margin-top:2px">📊 Prix constaté sur le marché${mk ? " (moyenne d'hier)" : ""} : <b style="color:var(--gold)">${num(mkt)} €</b></div><div class="row" style="margin-top:6px"><div style="width:120px"><input class="pin" data-p="${p.id}" type="number" inputmode="decimal" step="0.5" min="${priceMin(p)}" max="${priceMax(p)}" value="${v}" placeholder="votre prix"></div><span>€</span><span class="muted" id="m_${p.id}"></span></div></div><div style="text-align:right"><div class="muted" style="font-size:12px">en stock</div><div class="price">${st[p.id]}</div></div></div>`;
   }).join("");
-  const f = draft.f !== undefined && draft.r === r ? draft.f : (mine && mine.forecast !== undefined ? mine.forecast : (prev ? prev.forecast : ""));
-  h += `<div class="box"><b>Votre prévision</b><div class="muted">Combien d'articles (tous produits) pensez-vous vendre aujourd'hui ?</div><div style="width:140px;margin-top:6px"><input class="pin" id="fc" type="number" inputmode="numeric" min="0" step="1" value="${f}"></div></div>
+  const f = draft.f !== undefined && draft.r === r ? draft.f : (mine && mine.forecast !== undefined ? mine.forecast : "");
+  h += `<div class="box"><b>Unités vendues : votre prévision</b><div class="muted">Combien d'articles (tous produits confondus) pensez-vous vendre aujourd'hui ? À vous de saisir ce nombre.</div><div style="width:140px;margin-top:6px"><input class="pin" id="fc" type="number" inputmode="numeric" min="0" step="1" value="${f}" placeholder="unités"></div></div>
   <div class="err" id="verr"></div><button id="bSend" class="gold" style="width:100%">${mine ? "Mettre à jour mes prix" : "Valider mes prix"}</button><div id="vok" style="color:var(--ok);margin-top:8px;text-align:center"></div>
-  <div class="muted" style="font-size:13px;margin-top:8px;text-align:center">Sans validation, vos prix d'hier sont reconduits. Vous pouvez modifier jusqu'à la fin du chrono.</div>`;
+  <div class="muted" style="font-size:13px;margin-top:8px;text-align:center">Vous pouvez modifier jusqu'à la fin du chrono. Sans validation de votre part, vos prix de la veille sont reconduits.</div>`;
   draft.r = r;
   return h;
 }
@@ -111,7 +112,7 @@ function curDec() {
   return { prices, forecast: document.getElementById("fc").value === "" ? "" : Number(document.getElementById("fc").value) };
 }
 function bind() {
-  const upd = () => { const d = curDec(); PRODUCTS.forEach(p => { const e = document.getElementById("m_" + p.id); const m = d.prices[p.id] - p.cost; if (e) e.textContent = isFinite(m) ? "marge " + (m >= 0 ? "+" : "−") + num(Math.abs(m)) + " € / pièce" : ""; draft[p.id] = d.prices[p.id]; }); draft.f = d.forecast; };
+  const upd = () => { const d = curDec(); PRODUCTS.forEach(p => { const el = document.getElementById("m_" + p.id), v = d.prices[p.id], m = v - p.cost; if (el) { el.textContent = !(v > 0) ? "" : m < 0 ? "⛔ vente à perte interdite (minimum " + num(p.cost) + " €)" : "marge +" + num(m) + " € / pièce"; el.style.color = v > 0 && m < 0 ? "var(--bad)" : ""; } draft[p.id] = document.querySelector('input[data-p="' + p.id + '"]').value; }); draft.f = document.getElementById("fc").value; };
   document.querySelectorAll("input").forEach(i => i.oninput = upd); upd();
   const b = document.getElementById("bSend"); if (!b) return;
   b.onclick = async () => {
