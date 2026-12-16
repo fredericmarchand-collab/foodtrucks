@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Chalet du marché de Noël — écran du professeur</title>
+<link rel="stylesheet" href="../hotte/hotte.css">
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+  <div class="row between" style="margin-bottom:10px">
+    <div><h1>🛖 LE CHALET DU MARCHÉ DE NOËL</h1><div class="muted">Chaque équipe tient un chalet : 6 jours pour vendre, le soir du 24 ce qui reste est perdu.</div></div>
+    <div class="row"><button class="sec" id="bProj">Vue classe</button></div>
+  </div>
+
+  <div id="start" class="box">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+      <div>
+        <h2>Nouvelle partie</h2>
+        <label>Nombre d'équipes (3 à 10)</label><input id="nT" type="number" value="7" min="3" max="10">
+        <div class="muted" style="font-size:13px;margin-top:6px">22 élèves : 7 équipes de 3 ou 8 équipes (certaines de 2). 9 élèves : 4 équipes (3 équipes de 3 marchent aussi, la concurrence est plus faible).</div>
+        <div style="margin-top:12px"><button class="gold" id="bCreate">Créer la partie</button></div>
+      </div>
+      <div>
+        <h2>Reprendre une partie</h2>
+        <label>Code (4 caractères)</label><input id="rCode" maxlength="4" style="text-transform:uppercase;letter-spacing:6px;font-size:22px" placeholder="ABCD">
+        <div style="margin-top:12px"><button class="sec" id="bResume">Reprendre</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="game" class="hidden">
+    <div class="box">
+      <div class="row between" style="align-items:flex-start">
+        <div><div class="muted">Code de la partie</div><div class="code" id="code">----</div><div class="muted" style="font-size:13px;margin-top:6px">Page équipe : <b id="url"></b></div></div>
+        <div id="qr"></div>
+        <div style="text-align:right"><div class="muted" id="dayLbl">—</div><div class="big" id="clock">—</div><div class="pill" id="phase" style="margin-top:6px"></div></div>
+      </div>
+      <div class="mission" style="margin-top:12px"><b>🎯 Mission :</b> faire le plus grand <b>résultat</b> sur les 6 jours = chiffre d'affaires − coût de toute la marchandise achetée. Ce qui reste invendu le 24 au soir est perdu. Second classement : la meilleure prévision de ventes.</div>
+      <div class="row ctl" id="actions" style="margin-top:12px"></div>
+    </div>
+    <div id="teamsBox"></div>
+    <div id="roundBox"></div>
+    <div id="rankBox"></div>
+    <div id="finalBox"></div>
+  </div>
+</div>
+
+<script type="module">
+import { db, ref, onValue, set, update, get, esc, newCode, now, fmtClock, tid, teamNo, rk, COLORS, num, money, signed, WINDOW, resByR, teamIds, titres } from "./ch-core.js";
+import { PRODUCTS, DAYS, EVENTS, startStock, effective, resolveRound, stockBefore, totals, rankings, stockCost, validate } from "./ch-model.js";
+import { snow } from "../hotte/snow.js";
+import qrcode from "../hotte/qrcode.mjs";
+snow(22);
+const $ = id => document.getElementById(id);
+let code = null, G = null, computing = false, viewR = null;
+
+$("bProj").onclick = () => document.body.classList.toggle("proj");
+$("bCreate").onclick = async () => {
+  const n = Math.max(3, Math.min(10, Number($("nT").value) || 7)), c = newCode();
+  await set(ref(db, "chalet/" + c), { config: { nTeams: n, created: now() }, state: { phase: "lobby", round: 0, ev: "none", endAt: 0 } });
+  open(c);
+};
+$("bResume").onclick = () => { const c = $("rCode").value.trim().toUpperCase(); if (c.length === 4) open(c); };
+const q = new URLSearchParams(location.search).get("code") || localStorage.getItem("chalet_prof");
+if (q && q.length === 4) open(q.toUpperCase());
+
+function open(c) {
+  code = c; localStorage.setItem("chalet_prof", c);
+  $("start").classList.add("hidden"); $("game").classList.remove("hidden"); $("code").textContent = c;
+  const url = location.href.replace(/prof\.html.*$/, "") + "equipe.html?code=" + c;
+  $("url").textContent = url;
+  try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("qr").innerHTML = '<div style="background:#fff;padding:8px;border-radius:10px;line-height:0">' + qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace("<svg", '<svg width="150" height="150"') + "</div>"; } catch (e) {}
+  onValue(ref(db, "chalet/" + c), s => { G = s.val(); if (G) render(); });
+  setInterval(tick, 300);
+}
+const sref = () => ref(db, "chalet/" + code + "/state");
+
+async function openRound(r, ev) {
+  await update(sref(), { phase: "input", round: r, ev, endAt: now() + WINDOW * 1000 });
+}
+async function closeRound() {
+  if (computing || !G || G.state.phase !== "input") return; computing = true;
+  try {
+    const r = G.state.round, ids = teamIds(G), R = resByR(G);
+    const snap = (await get(ref(db, "chalet/" + code + "/dec/" + rk(r)))).val() || {};
+    const decs = {}, stock = {};
+    ids.forEach(id => {
+      const prevL = R[r - 1] && R[r - 1][id];
+      const prev = prevL ? { prices: prevL.prices, forecast: prevL.forecast } : null;
+      decs[id] = effective(snap[id], prev); stock[id] = stockBefore(id, r, R);
+    });
+    const res = resolveRound(r, G.state.ev, ids, decs, stock);
+    await set(ref(db, "chalet/" + code + "/res/" + rk(r)), res);
+    await update(sref(), { phase: "results", endAt: 0 });
+  } finally { computing = false; }
+}
+async function finish() { await update(sref(), { phase: "final" }); }
+
+function tick() {
+  if (!G) return; const s = G.state;
+  if (s.phase === "input") {
+    const left = (s.endAt - now()) / 1000; $("clock").textContent = fmtClock(left);
+    if (left <= 0) closeRound();
+  }
+}
+
+function render() {
+  const s = G.state, ids = teamIds(G), r = s.round, R = resByR(G), nT = G.config.nTeams;
+  $("dayLbl").textContent = s.phase === "lobby" ? "Avant l'ouverture" : s.phase === "final" ? "Le 24 au soir" : "Jour " + (r + 1) + " / 6 · " + DAYS[r].label;
+  if (s.phase !== "input") $("clock").textContent = s.phase === "results" ? "✔" : s.phase === "final" ? "🎄" : "—";
+  $("phase").textContent = { lobby: "Équipes en connexion", input: "Prix à fixer", results: "Résultats du jour", final: "Marché terminé" }[s.phase];
+  const a = [], evSel = '<select id="ev" style="width:auto;display:inline-block">' + Object.keys(EVENTS).map(k => `<option value="${k}">${EVENTS[k].icon} ${EVENTS[k].label}</option>`).join("") + "</select>";
+  if (s.phase === "lobby") a.push(`<span class="muted">${ids.length} / ${nT} équipes connectées</span>`, evSel, `<button class="ok" id="aOpen">Ouvrir le jour 1</button>`);
+  if (s.phase === "input") a.push(`<button class="sec" id="a30">+30 s</button><button id="aClose">Clôturer maintenant</button>`);
+  if (s.phase === "results") {
+    if (r < 5) a.push(evSel, `<button class="ok" id="aNext">Ouvrir le jour ${r + 2} (${esc(DAYS[r + 1].label)})</button>`);
+    else a.push(`<button class="gold" id="aEnd">🎄 Fermer le marché et révéler le palmarès</button>`);
+  }
+  $("actions").innerHTML = a.join("");
+  const o = id => $(id);
+  if (o("aOpen")) o("aOpen").onclick = () => openRound(0, o("ev").value);
+  if (o("aNext")) o("aNext").onclick = () => openRound(r + 1, o("ev").value);
+  if (o("a30")) o("a30").onclick = () => update(sref(), { endAt: s.endAt + 30000 });
+  if (o("aClose")) o("aClose").onclick = closeRound;
+  if (o("aEnd")) o("aEnd").onclick = () => { if (confirm("Fermer le marché et révéler le palmarès ?")) finish(); };
+
+  // équipes
+  $("teamsBox").innerHTML = s.phase === "lobby" || s.phase === "input" ? `<div class="box"><h2>Équipes</h2><div class="row">${Array.from({ length: nT }, (_, i) => { const t = G.teams && G.teams[tid(i + 1)]; const decDone = G.dec && G.dec[rk(r)] && G.dec[rk(r)][tid(i + 1)]; return `<span class="pill" style="border-color:${COLORS[i]};opacity:${t ? 1 : .35}">${t ? esc(t.name) : "équipe " + (i + 1) + " : libre"}${s.phase === "input" && t ? (decDone ? " ✔" : " …") : ""}</span>`; }).join("")}</div></div>` : "";
+
+  renderRound(ids, R); renderRank(ids, R); renderFinal(ids, R);
+}
+
+function nameOf(id) { return (G.teams[id] && G.teams[id].name) || id; }
+function renderRound(ids, R) {
+  const s = G.state, box = $("roundBox");
+  if (s.phase === "lobby") { box.innerHTML = ""; return; }
+  const r = s.phase === "input" ? s.round - 1 : s.round, ev = EVENTS[s.ev] || EVENTS.none;
+  let h = "";
+  if (s.phase === "input") h += `<div class="box"><h2>${ev.icon} ${esc(DAYS[s.round].label)} : ${esc(ev.label)}</h2><div class="muted">${esc(DAYS[s.round].note)} · les équipes fixent leurs prix et leur prévision.</div></div>`;
+  if (r >= 0 && R[r]) {
+    const L = R[r]; const mk = L[ids[0]].avgP;
+    h += `<div class="box"><h2>Résultats de ${esc(DAYS[r].label)}${s.phase === "results" ? " " + (EVENTS[s.ev] || EVENTS.none).icon : ""}</h2><table><tr><th>Équipe</th>${PRODUCTS.map(p => `<th class="n">${p.emoji} prix</th>`).join("")}<th class="n">Vendus</th><th class="n">Prévu</th><th class="n">CA</th><th class="n">Marge</th><th class="n">Stock restant</th></tr>` +
+      ids.map((id, i) => { const x = L[id]; return `<tr><td><b style="color:${COLORS[teamNo(id) - 1]}">${esc(nameOf(id))}</b></td>${PRODUCTS.map(p => `<td class="n">${num(x.prices[p.id])} €</td>`).join("")}<td class="n">${x.units}</td><td class="n">${x.forecast}</td><td class="n">${money(x.rev)}</td><td class="n">${signed(x.margin)}</td><td class="n">${PRODUCTS.reduce((a, p) => a + x.stockAfter[p.id], 0)}</td></tr>`; }).join("") +
+      `<tr><td class="muted">Prix moyen du marché</td>${PRODUCTS.map(p => `<td class="n muted">${num(mk[p.id])} €</td>`).join("")}<td colspan="5"></td></tr></table></div>`;
+  }
+  box.innerHTML = h;
+}
+function renderRank(ids, R) {
+  const s = G.state, box = $("rankBox");
+  const last = s.phase === "input" ? s.round - 1 : s.round;
+  if (s.phase === "lobby" || s.phase === "final" || last < 0 || !R[last]) { box.innerHTML = ""; return; }
+  const T = totals(ids, R, last), { byRes, byFc } = rankings(ids, T);
+  box.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))"><div class="box"><h2>🏆 Classement : résultat</h2><div class="muted" style="font-size:13px;margin-bottom:6px">Marge cumulée − coût du stock restant (perdu s'il n'est pas vendu).</div><table><tr><th></th><th>Équipe</th><th class="n">Marge cumulée</th><th class="n">Stock restant</th><th class="n">Résultat</th></tr>${byRes.map((id, i) => `<tr><td>${i + 1}</td><td><b style="color:${COLORS[teamNo(id) - 1]}">${esc(nameOf(id))}</b></td><td class="n">${money(T[id].margin)}</td><td class="n">${money(T[id].unsold)}</td><td class="n"><b>${signed(T[id].result)}</b></td></tr>`).join("")}</table></div>
+  <div class="box"><h2>🎯 Classement : prévisions</h2><div class="muted" style="font-size:13px;margin-bottom:6px">Écart cumulé entre ventes prévues et réelles (plus petit = meilleur).</div><table><tr><th></th><th>Équipe</th><th class="n">Écart total</th></tr>${byFc.map((id, i) => `<tr><td>${i + 1}</td><td><b style="color:${COLORS[teamNo(id) - 1]}">${esc(nameOf(id))}</b></td><td class="n">${T[id].err} unités</td></tr>`).join("")}</table></div></div>`;
+}
+function renderFinal(ids, R) {
+  const box = $("finalBox"), s = G.state;
+  if (s.phase !== "final") { box.innerHTML = ""; return; }
+  const T = totals(ids, R, 5), { byRes, byFc } = rankings(ids, T), ti = titres(ids, T);
+  const medal = i => ["🥇", "🥈", "🥉"][i] || (i + 1) + "e";
+  let h = `<div class="box"><h2>🏆 Le palmarès du marché</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">` +
+    ti.map(t => `<div class="title-card"><div class="em">${t.emoji}</div><div><b>${esc(t.titre)}</b><div style="font-size:22px;color:var(--gold);font-weight:900">${esc(nameOf(t.id))}</div><div class="muted">${esc(t.txt)}</div></div></div>`).join("") + `</div></div>`;
+  h += `<div class="box"><h2>Classement final</h2><table><tr><th></th><th>Équipe</th><th class="n">CA</th><th class="n">Marge</th><th class="n">Invendus perdus</th><th class="n">Résultat</th></tr>${byRes.map((id, i) => `<tr><td>${medal(i)}</td><td><b style="color:${COLORS[teamNo(id) - 1]}">${esc(nameOf(id))}</b></td><td class="n">${money(T[id].rev)}</td><td class="n">${money(T[id].margin)}</td><td class="n">${money(T[id].unsold)}</td><td class="n"><b>${signed(T[id].result)}</b></td></tr>`).join("")}</table></div>`;
+  h += `<div class="box"><h2>Évolution du résultat</h2>${chart(ids, R)}</div>`;
+  const mk = k => { const sum = [0, 0, 0, 0, 0, 0]; return sum; };
+  h += `<div class="box"><h2>🎓 Ce que vous venez de vivre</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+    <div class="mission"><b>La politique tarifaire</b><br>Un prix trop bas vide le stock avant le pic du 24 ; un prix trop haut laisse des invendus. Le bon prix dépend du jour, de la concurrence et du stock restant.</div>
+    <div class="mission"><b>Le yield</b><br>Vendre le bon produit au bon moment au bon prix : les jours de forte demande permettent des prix plus élevés, les jours calmes demandent d'être plus agressif.</div>
+    <div class="mission"><b>Le coût des invendus</b><br>La marchandise était payée dès le départ. Ce qui n'est pas vendu le 24 est une perte sèche, d'où l'importance de la prévision.</div></div>
+    <p><b>À noter dans votre cahier :</b> 1) Quel prix avez-vous fixé le jour de plus forte demande, et pourquoi ? 2) Quelle erreur de prix votre équipe a-t-elle corrigée en cours de partie ? 3) Que ferait un vrai commerçant pour éviter les invendus avant le 24 (promotion, lot, prix dégressif) ?</p></div>`;
+  box.innerHTML = h;
+}
+function chart(ids, R) {
+  const W = 620, H = 280, L = 52, Rr = 12, T = 12, B = 28, n = 6;
+  const ser = ids.map(id => Array.from({ length: n }, (_, r) => totals([id], R, r)[id].result));
+  const all = ser.flat(), mx = Math.max(...all, 0), mn = Math.min(...all, 0);
+  const x = i => L + i / (n - 1) * (W - L - Rr), y = v => T + (mx - v) / ((mx - mn) || 1) * (H - T - B);
+  let sv = `<svg class="chart" viewBox="0 0 ${W} ${H}" style="height:280px"><line x1="${L}" x2="${W - Rr}" y1="${y(0)}" y2="${y(0)}" stroke="#2f7a5a" stroke-dasharray="4"/>`;
+  [mn, mx].forEach(v => { sv += `<text x="2" y="${y(v) + 4}">${Math.round(v)} €</text>`; });
+  DAYS.forEach((d, i) => { sv += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${d.label.split(" ")[0].slice(0, 3)} ${d.label.split(" ")[1]}</text>`; });
+  ids.forEach((id, k) => { sv += `<polyline fill="none" stroke="${COLORS[teamNo(id) - 1]}" stroke-width="3" points="${ser[k].map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`; });
+  return sv + `</svg><div class="row" style="font-size:13px;margin-top:4px">${ids.map(id => `<span style="color:${COLORS[teamNo(id) - 1]}">● ${esc(nameOf(id))}</span>`).join("")}</div>`;
+}
+</script>
+</body>
+</html>

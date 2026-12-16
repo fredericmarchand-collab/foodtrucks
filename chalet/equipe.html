@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Chalet du marché de Noël</title>
+<link rel="stylesheet" href="../hotte/hotte.css">
+<style>.wrap{max-width:600px}.pin{width:100%;font-size:22px;text-align:center;font-weight:800}</style>
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+  <div id="join" class="box">
+    <h1>🛖 LE CHALET DU MARCHÉ</h1>
+    <p class="muted">Tenez votre chalet de Noël et gagnez le plus d'argent possible.</p>
+    <label>Code de la partie</label>
+    <input id="jCode" maxlength="4" style="text-transform:uppercase;letter-spacing:8px;font-size:26px;text-align:center" placeholder="ABCD">
+    <div style="margin-top:10px"><button class="sec" id="bCheck" style="width:100%">Valider le code</button></div>
+    <div id="step2" class="hidden">
+      <label>Votre numéro d'équipe</label><select id="jSlot"></select>
+      <label>Nom de votre chalet</label><input id="jName" maxlength="24" placeholder="Les Lutins gourmands">
+      <div style="margin-top:14px"><button id="bGo" class="gold" style="width:100%">Ouvrir mon chalet</button></div>
+    </div>
+    <div id="jErr" class="err"></div>
+  </div>
+  <div id="game" class="hidden">
+    <div class="row between"><h1 style="font-size:19px">🛖 <span id="tname"></span></h1><div class="pill" id="clock"></div></div>
+    <div id="body" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<script type="module">
+import { db, ref, onValue, set, runTransaction, get, esc, now, fmtClock, tid, teamNo, rk, COLORS, num, money, signed, resByR, teamIds, titres } from "./ch-core.js";
+import { PRODUCTS, DAYS, EVENTS, effective, stockBefore, totals, rankings, validate, priceMin, priceMax, leftCost } from "./ch-model.js";
+import { snow } from "../hotte/snow.js";
+snow(24);
+const $ = id => document.getElementById(id);
+let code = null, me = null, G = null, key = "", draft = {};
+const q = new URLSearchParams(location.search).get("code");
+if (q) $("jCode").value = q.toUpperCase();
+const saved = (() => { try { return JSON.parse(localStorage.getItem("chalet_me") || "null"); } catch (e) { return null; } })();
+if (saved && (!q || q.toUpperCase() === saved.code)) enter(saved.code, saved.id);
+
+$("bCheck").onclick = async () => {
+  const c = $("jCode").value.trim().toUpperCase(); $("jErr").textContent = "";
+  const cfg = (await get(ref(db, "chalet/" + c + "/config"))).val();
+  if (!cfg) { $("jErr").textContent = "Code inconnu : vérifiez avec votre professeur."; return; }
+  const teams = (await get(ref(db, "chalet/" + c + "/teams"))).val() || {};
+  $("jSlot").innerHTML = Array.from({ length: cfg.nTeams }, (_, i) => `<option value="${i + 1}" ${teams[tid(i + 1)] ? "disabled" : ""}>Équipe ${i + 1}${teams[tid(i + 1)] ? " (prise)" : ""}</option>`).join("");
+  const free = Array.from({ length: cfg.nTeams }, (_, i) => i + 1).find(n => !teams[tid(n)]); if (free) $("jSlot").value = free;
+  $("step2").classList.remove("hidden");
+};
+$("bGo").onclick = async () => {
+  const c = $("jCode").value.trim().toUpperCase(), n = Number($("jSlot").value), name = $("jName").value.trim();
+  if (!name) { $("jErr").textContent = "Donnez un nom à votre chalet."; return; }
+  const id = tid(n), token = Math.random().toString(36).slice(2, 10);
+  const r = await runTransaction(ref(db, "chalet/" + c + "/teams/" + id), t => t ? undefined : { name, token, t: Date.now() });
+  if (!r.committed) { $("jErr").textContent = "Cette équipe vient d'être prise : choisissez-en une autre."; $("bCheck").click(); return; }
+  localStorage.setItem("chalet_me", JSON.stringify({ code: c, id, token }));
+  enter(c, id);
+};
+
+function enter(c, id) {
+  code = c; me = id;
+  $("join").classList.add("hidden"); $("game").classList.remove("hidden");
+  onValue(ref(db, "chalet/" + c), s => { G = s.val(); if (G) render(); });
+  setInterval(tickClock, 300);
+}
+const R = () => resByR(G);
+function tickClock() {
+  if (!G) return; const s = G.state;
+  $("clock").textContent = s.phase === "input" ? "⏱ " + fmtClock((s.endAt - now()) / 1000) : "";
+  const b = document.getElementById("bSend"); if (b && s.phase === "input" && s.endAt - now() <= 0) { b.disabled = true; b.textContent = "Temps écoulé"; }
+}
+function mission() {
+  return `<div class="mission"><b>🎯 Votre mission</b><div style="margin-top:4px">Vous avez payé tout votre stock au départ. Chaque jour, <b>fixez vos prix</b> et <b>prévoyez vos ventes</b>. Votre résultat = ce que vous encaissez − le coût de toute la marchandise. <b>Le soir du 24, ce qui reste est perdu.</b> Meilleur résultat : vous gagnez le marché. Meilleure prévision : titre du Devin.</div></div>`;
+}
+
+function render() {
+  if (!G.teams || !G.teams[me]) { $("body").innerHTML = '<div class="box">Équipe introuvable. <button class="sec" id="rst">Recommencer</button></div>'; $("rst").onclick = () => { localStorage.removeItem("chalet_me"); location.reload(); }; return; }
+  $("tname").textContent = G.teams[me].name;
+  const s = G.state, nk = s.phase + ":" + s.round + (s.phase === "results" ? ":" + Object.keys(G.res || {}).length : "");
+  if (s.phase === "input") { if (key !== nk) { key = nk; $("body").innerHTML = inputView(); bind(); } return; }
+  key = nk;
+  $("body").innerHTML = s.phase === "lobby" ? mission() + `<div class="box" style="margin-top:10px"><b>Bienvenue dans votre chalet !</b><div class="muted">Observez votre stock. Le marché ouvre bientôt : gardez cet écran ouvert.</div></div>` + stockBox(0)
+    : s.phase === "results" ? resultsView() : finalView();
+}
+function stockBox(r) {
+  const st = stockBefore(me, r, R());
+  return `<div class="box"><b>Votre stock</b><div class="grid" style="margin-top:8px">${PRODUCTS.map(p => `<div class="gift"><div class="em">${p.emoji}</div><div style="flex:1"><b>${p.name}</b><div class="muted">acheté ${num(p.cost)} € pièce · prix habituel ${num(p.ref)} €</div></div><div class="price">${st[p.id]}</div></div>`).join("")}</div></div>`;
+}
+function prevDec(r) { const L = R()[r - 1] && R()[r - 1][me]; return L ? { prices: L.prices, forecast: L.forecast } : null; }
+function inputView() {
+  const s = G.state, r = s.round, ev = EVENTS[s.ev] || EVENTS.none, st = stockBefore(me, r, R()), prev = prevDec(r);
+  const mine = G.dec && G.dec[rk(r)] && G.dec[rk(r)][me], base = effective(mine, prev);
+  const mk = R()[r - 1] && R()[r - 1][me] && R()[r - 1][me].avgP;
+  let h = (r === 0 ? mission() : "") + `<div class="box" style="margin-top:10px"><div class="row between"><div><div class="muted">Jour ${r + 1} sur 6</div><div style="font-size:26px;font-weight:900;color:var(--gold)">${esc(DAYS[r].label)}</div><div class="muted">${esc(DAYS[r].note)}</div></div><div style="text-align:right;font-size:46px">${ev.icon}<div class="muted" style="font-size:13px">${esc(ev.label)}</div></div></div></div>`;
+  h += PRODUCTS.map(p => {
+    const v = draft[p.id] !== undefined && draft.r === r ? draft[p.id] : base.prices[p.id];
+    return `<div class="gift" style="margin-bottom:10px;align-items:flex-start"><div class="em">${p.emoji}</div><div style="flex:1"><b>${p.name}</b><div class="muted">coût ${num(p.cost)} € · prix habituel ${num(p.ref)} €${mk ? " · prix moyen hier : " + num(mk[p.id]) + " €" : ""}</div><div class="row" style="margin-top:6px"><div style="width:120px"><input class="pin" data-p="${p.id}" type="number" inputmode="decimal" step="0.5" min="${priceMin(p)}" max="${priceMax(p)}" value="${v}"></div><span>€</span><span class="muted" id="m_${p.id}"></span></div></div><div style="text-align:right"><div class="muted" style="font-size:12px">en stock</div><div class="price">${st[p.id]}</div></div></div>`;
+  }).join("");
+  const f = draft.f !== undefined && draft.r === r ? draft.f : (mine && mine.forecast !== undefined ? mine.forecast : (prev ? prev.forecast : ""));
+  h += `<div class="box"><b>Votre prévision</b><div class="muted">Combien d'articles (tous produits) pensez-vous vendre aujourd'hui ?</div><div style="width:140px;margin-top:6px"><input class="pin" id="fc" type="number" inputmode="numeric" min="0" step="1" value="${f}"></div></div>
+  <div class="err" id="verr"></div><button id="bSend" class="gold" style="width:100%">${mine ? "Mettre à jour mes prix" : "Valider mes prix"}</button><div id="vok" style="color:var(--ok);margin-top:8px;text-align:center"></div>
+  <div class="muted" style="font-size:13px;margin-top:8px;text-align:center">Sans validation, vos prix d'hier sont reconduits. Vous pouvez modifier jusqu'à la fin du chrono.</div>`;
+  draft.r = r;
+  return h;
+}
+function curDec() {
+  const prices = {}; document.querySelectorAll("input[data-p]").forEach(i => { prices[i.dataset.p] = Number(i.value); });
+  return { prices, forecast: document.getElementById("fc").value === "" ? "" : Number(document.getElementById("fc").value) };
+}
+function bind() {
+  const upd = () => { const d = curDec(); PRODUCTS.forEach(p => { const e = document.getElementById("m_" + p.id); const m = d.prices[p.id] - p.cost; if (e) e.textContent = isFinite(m) ? "marge " + (m >= 0 ? "+" : "−") + num(Math.abs(m)) + " € / pièce" : ""; draft[p.id] = d.prices[p.id]; }); draft.f = d.forecast; };
+  document.querySelectorAll("input").forEach(i => i.oninput = upd); upd();
+  const b = document.getElementById("bSend"); if (!b) return;
+  b.onclick = async () => {
+    const d = curDec(), err = validate(d), s = G.state;
+    $("verr") && ($("verr").textContent = err.join(" · "));
+    if (err.length) return;
+    if (s.endAt - now() <= 0) { document.getElementById("verr").textContent = "Le temps est écoulé."; return; }
+    await set(ref(db, "chalet/" + code + "/dec/" + rk(s.round) + "/" + me), d);
+    document.getElementById("vok").textContent = "✔ Prix enregistrés";
+  };
+}
+function resultsView() {
+  const s = G.state, r = s.round, L = R()[r] && R()[r][me];
+  if (!L) return mission() + `<div class="box" style="margin-top:10px">Les résultats arrivent…</div>`;
+  const ids = teamIds(G), RR = R(), T = totals(ids, RR, r), { byRes, byFc } = rankings(ids, T);
+  const rank = byRes.indexOf(me) + 1, ev = EVENTS[s.ev] || EVENTS.none;
+  let h = `<div class="box"><div class="muted">${ev.icon} ${esc(DAYS[r].label)}</div><div style="font-size:22px;font-weight:900">Vous avez vendu <span style="color:var(--gold)">${L.units}</span> articles <span class="muted" style="font-size:15px">(prévu : ${L.forecast})</span></div><div style="margin-top:6px">Chiffre d'affaires <b>${money(L.rev)}</b> · marge du jour <b style="color:var(--ok)">${signed(L.margin)}</b></div></div>`;
+  h += `<div class="box"><table><tr><th></th><th class="n">Votre prix</th><th class="n">Marché</th><th class="n">Vendus</th><th class="n">Reste</th></tr>${PRODUCTS.map(p => `<tr><td>${p.emoji} ${p.name}</td><td class="n">${num(L.prices[p.id])} €</td><td class="n muted">${num(L.avgP[p.id])} €</td><td class="n">${L.sold[p.id]}</td><td class="n"><b>${L.stockAfter[p.id]}</b></td></tr>`).join("")}</table></div>`;
+  h += `<div class="box"><b>🏆 Classement : ${rank}e sur ${ids.length}</b><table style="margin-top:6px">${byRes.map((id, i) => `<tr style="${id === me ? "background:rgba(244,197,66,.15)" : ""}"><td>${i + 1}</td><td style="color:${COLORS[teamNo(id) - 1]}"><b>${esc(G.teams[id].name)}</b></td><td class="n">${signed(T[id].result)}</td></tr>`).join("")}</table><div class="muted" style="font-size:13px;margin-top:4px">Résultat = marge cumulée − coût du stock restant. Prévisions : vous êtes ${byFc.indexOf(me) + 1}e.</div></div>`;
+  return h + `<div class="muted" style="text-align:center">${r < 5 ? "Attendez l'ouverture du jour suivant…" : "Dernier jour terminé : attendez le palmarès."}</div>`;
+}
+function finalView() {
+  const ids = teamIds(G), RR = R(), T = totals(ids, RR, 5), { byRes, byFc } = rankings(ids, T), ti = titres(ids, T), rank = byRes.indexOf(me) + 1, t = T[me];
+  let h = `<div class="box"><h2>🎄 Le marché ferme !</h2><p style="font-size:20px;margin:6px 0">Vous finissez <b>${rank}e sur ${ids.length}</b> avec un résultat de <b>${signed(t.result)}</b>.</p><div class="muted">CA ${money(t.rev)} · marge ${money(t.margin)} · invendus perdus ${money(t.unsold)}</div><div class="muted">Prévisions : ${byFc.indexOf(me) + 1}e (écart total ${t.err} unités)</div></div>`;
+  ti.filter(x => x.id === me).forEach(x => { h += `<div class="title-card" style="margin-bottom:10px"><div class="em">${x.emoji}</div><div><b>${esc(x.titre)}</b><div class="muted">Votre équipe a eu ${esc(x.txt)}.</div></div></div>`; });
+  h += `<div class="box"><b>Classement final</b><table style="margin-top:6px">${byRes.map((id, i) => `<tr style="${id === me ? "background:rgba(244,197,66,.15)" : ""}"><td>${["🥇", "🥈", "🥉"][i] || i + 1}</td><td><b>${esc(G.teams[id].name)}</b></td><td class="n">${signed(T[id].result)}</td></tr>`).join("")}</table></div>`;
+  return h + `<div class="box"><b>À retenir</b><div class="muted">Politique tarifaire, yield et coût des invendus : regardez l'écran de la classe pour comprendre ce qui a fait gagner les meilleurs chalets.</div></div>`;
+}
+</script>
+</body>
+</html>
