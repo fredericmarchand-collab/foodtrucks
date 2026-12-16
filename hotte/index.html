@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Hotte aux bonnes affaires</title>
+<link rel="stylesheet" href="hotte.css">
+<style>.wrap{max-width:560px}</style>
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+
+  <div id="join" class="box">
+    <h1>🎄 LA HOTTE AUX BONNES AFFAIRES</h1>
+    <p class="muted">Noël approche : trouvez vos cadeaux au meilleur prix.</p>
+    <label>Code de la partie</label>
+    <input id="jCode" maxlength="4" style="text-transform:uppercase;letter-spacing:8px;font-size:26px;text-align:center" placeholder="ABCD">
+    <label>Votre prénom</label>
+    <input id="jName" maxlength="20" placeholder="Prénom">
+    <div style="margin-top:14px"><button id="bGo" class="gold" style="width:100%">Entrer dans la Hotte</button></div>
+    <div id="jErr" class="err"></div>
+  </div>
+
+  <div id="game" class="hidden">
+    <div class="row between"><h1 style="font-size:20px">🎄 La Hotte</h1><div class="pill" id="who"></div></div>
+    <div id="body" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<script type="module">
+import { db, ref, onValue, set, update, push, runTransaction, get, esc, eur, CATALOGUE, priceOf, wishesFor, budgetOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
+import { snow } from "./snow.js";
+snow(30);
+const $ = id => document.getElementById(id);
+let code = null, pid = null, G = null, msg = "", busy = false;
+const prevPrice = {};
+
+const q = new URLSearchParams(location.search).get("code");
+if (q) $("jCode").value = q.toUpperCase();
+const saved = (() => { try { return JSON.parse(localStorage.getItem("hotte_me") || "null"); } catch (e) { return null; } })();
+if (saved && (!q || q.toUpperCase() === saved.code)) enter(saved.code, saved.pid);
+
+$("bGo").onclick = async () => {
+  const c = $("jCode").value.trim().toUpperCase(), name = $("jName").value.trim();
+  $("jErr").textContent = "";
+  if (c.length !== 4 || !name) { $("jErr").textContent = "Code à 4 caractères et prénom obligatoires."; return; }
+  const cfg = (await get(ref(db, "hotte/" + c + "/config"))).val();
+  if (!cfg) { $("jErr").textContent = "Code inconnu : vérifiez avec votre professeur."; return; }
+  const key = "hotte_pid_" + c + "_" + name.toLowerCase();
+  let id = localStorage.getItem(key);
+  const exists = id && (await get(ref(db, "hotte/" + c + "/players/" + id))).val();
+  if (!exists) {
+    id = "p" + Math.random().toString(36).slice(2, 9);
+    const r = await runTransaction(ref(db, "hotte/" + c + "/nPlayers"), n => (n || 0) + 1);
+    const wishes = wishesFor(r.snapshot.val());
+    await set(ref(db, "hotte/" + c + "/players/" + id), { name, wishes, budget: budgetOf(wishes), t: Date.now() });
+    localStorage.setItem(key, id);
+  }
+  localStorage.setItem("hotte_me", JSON.stringify({ code: c, pid: id }));
+  enter(c, id);
+};
+
+function enter(c, id) {
+  code = c; pid = id;
+  $("join").classList.add("hidden"); $("game").classList.remove("hidden");
+  onValue(ref(db, "hotte/" + c), s => { G = s.val(); if (G) render(); });
+}
+
+const me = () => (G.players || {})[pid];
+const itemsOf = () => G.config.items;
+const budgetLeft = () => { const p = me(); return p.budget - scoreOf(p).spent; };
+
+function render() {
+  const p = me(); if (!p) { $("body").innerHTML = '<div class="box">Joueur introuvable. <button class="sec" id="reset">Recommencer</button></div>'; $("reset").onclick = () => { localStorage.removeItem("hotte_me"); location.reload(); }; return; }
+  $("who").textContent = p.name;
+  const s = G.state, B = $("body");
+  if (s.phase === "final") { B.innerHTML = finalView(p); return; }
+  let h = missionBox(p);
+  if (!s.open && s.phase === "lobby") h += `<div class="box"><b>Les lutins préparent le catalogue…</b><div class="muted">Regardez votre liste ci-dessus. La vente s'ouvre bientôt : gardez votre téléphone prêt.</div></div>`;
+  else h += saleView(p, s);
+  B.innerHTML = h;
+  B.querySelectorAll("button[data-buy]").forEach(b => b.onclick = () => buy(b.dataset.buy, Number(b.dataset.price)));
+}
+
+function missionBox(p) {
+  return `<div class="mission"><b>🎯 Votre mission</b><div style="margin-top:4px">Offrir les 3 cadeaux de votre liste <b>en payant le moins possible</b>. Chaque cadeau vaut une certaine somme pour vous : votre gain = sa valeur − le prix payé. Un cadeau non acheté avant Noël ne vous rapporte rien. Les stocks sont limités et tout le monde vise les mêmes cadeaux.</div></div>`;
+}
+
+function saleView(p, s) {
+  const items = itemsOf(), sc = scoreOf(p), left = p.budget - sc.spent;
+  let h = `<div class="box"><div class="row between"><div><div class="muted">Noël approche</div><div class="big" style="font-size:42px">${esc(fmtJ(s.j))}</div></div><div style="text-align:right"><div class="muted">Budget restant</div><div class="price">${eur(left)}</div><div class="muted">Mon gain : <b>${sc.sat >= 0 ? "+" : "−"}${eur(Math.abs(sc.sat))}</b></div></div></div>${!s.open ? '<div class="err">La vente est en pause.</div>' : ""}${msg ? `<div style="margin-top:8px;color:var(--gold)"><b>${esc(msg)}</b></div>` : ""}</div>`;
+  h += `<h2>Ma liste</h2><div class="grid">`;
+  Object.keys(p.wishes).forEach(id => {
+    const it = items.find(x => x.id === id), sold = (s.sold || {})[id] || 0, left_ = it.stock - sold, pr = priceOf(it, sold, s.j);
+    const got = (p.bought || {})[id];
+    const old = prevPrice[id]; prevPrice[id] = pr;
+    const arrow = old === undefined || old === pr ? "" : pr > old ? `<span class="up"> ▲</span>` : `<span class="down"> ▼</span>`;
+    const val = p.wishes[id];
+    h += `<div class="gift mine ${got ? "done" : left_ <= 0 ? "out" : ""}"><div class="em">${it.emoji}</div><div style="flex:1"><b>${esc(it.name)}</b><div class="muted">Catalogue ${eur(it.base)} · vaut <b style="color:var(--gold)">${eur(val)}</b> pour vous</div>` +
+      (got ? `<div style="color:var(--ok)"><b>✔ Sous le sapin pour ${eur(got.price)}</b> (gain ${eur(val - got.price)})</div>`
+        : left_ <= 0 ? `<div class="err">Épuisé : plus aucun en stock</div>`
+        : `<div class="price">${eur(pr)}${arrow}</div><div class="bar"><i style="width:${Math.round(sold / it.stock * 100)}%"></i></div><div class="muted">${left_ <= 2 ? "Plus que " + left_ + " !" : left_ + " en stock sur " + it.stock}</div>`) +
+      `</div>` + (got || left_ <= 0 ? "" : `<button class="gold" data-buy="${id}" data-price="${pr}" ${s.open && pr <= left ? "" : "disabled"}>Offrir</button>`) + `</div>`;
+  });
+  h += `</div><h2 style="margin-top:16px">Le reste de la Hotte</h2><div class="grid">`;
+  items.filter(it => !p.wishes[it.id]).forEach(it => {
+    const sold = (s.sold || {})[it.id] || 0, pr = priceOf(it, sold, s.j);
+    h += `<div class="gift ${it.stock - sold <= 0 ? "out" : ""}" style="padding:8px"><div class="em" style="font-size:28px">${it.emoji}</div><div style="flex:1">${esc(it.name)}<div class="muted">${it.stock - sold <= 0 ? "épuisé" : it.stock - sold + " en stock"}</div></div><div style="font-weight:800">${eur(pr)}</div></div>`;
+  });
+  return h + `</div>`;
+}
+
+async function buy(id, shown) {
+  if (busy) return; busy = true; msg = "";
+  try {
+    const p = me(), it = itemsOf().find(x => x.id === id), left = p.budget - scoreOf(p).spent;
+    const maxP = Math.min(shown, left);
+    const r = await runTransaction(ref(db, "hotte/" + code + "/state"), s => {
+      if (!s || !s.open) return;
+      s.sold = s.sold || {}; const sold = s.sold[id] || 0;
+      if (sold >= it.stock) return;
+      if (priceOf(it, sold, s.j) > maxP) return;
+      s.sold[id] = sold + 1; return s;
+    });
+    if (!r.committed) { msg = "Trop tard : le prix a changé, le stock est épuisé ou le budget ne suffit plus."; }
+    else {
+      const st = r.snapshot.val(), price = priceOf(it, st.sold[id] - 1, st.j);
+      await update(ref(db, "hotte/" + code + "/players/" + pid + "/bought/" + id), { price, j: st.j, t: Date.now() });
+      await push(ref(db, "hotte/" + code + "/purchases"), { pid, name: p.name, item: id, price, j: st.j, t: Date.now() });
+      msg = it.emoji + " " + it.name + " : acheté " + price + " € !";
+    }
+  } catch (e) { msg = "Erreur réseau : réessayez."; }
+  busy = false; render();
+}
+
+function finalView(p) {
+  const T = titres(G.players), rank = T.liste.findIndex(x => x.id === pid) + 1, sc = scoreOf(p), won = T.titres.filter(t => t.who.id === pid);
+  let h = `<div class="box"><h2>🎄 Noël est arrivé !</h2><p style="font-size:20px;margin:6px 0">Vous finissez <b>${rank}e sur ${T.liste.length}</b> avec un gain de <b>${sc.sat >= 0 ? "+" : "−"}${eur(Math.abs(sc.sat))}</b>.</p><div class="muted">${sc.n} cadeau${sc.n > 1 ? "x" : ""} sur 3 offert${sc.n > 1 ? "s" : ""}, ${eur(sc.spent)} dépensés.</div></div>`;
+  won.forEach(t => { h += `<div class="title-card" style="margin-bottom:10px"><div class="em">${t.emoji}</div><div><b>${esc(t.titre)}</b><div class="muted">Vous avez ${esc(t.txt)}.</div></div></div>`; });
+  h += `<div class="box"><b>Vos cadeaux</b>` + Object.keys(p.wishes).map(id => { const it = itemsOf().find(x => x.id === id), g = (p.bought || {})[id]; return `<div style="margin-top:6px">${it.emoji} ${esc(it.name)} : ` + (g ? `<b>${eur(g.price)}</b> (acheté à ${esc(fmtJ(g.j))}, valeur ${eur(p.wishes[id])})` : `<span class="err">pas offert (valeur perdue : ${eur(p.wishes[id])})</span>`) + `</div>`; }).join("") + `</div>`;
+  return h + `<div class="box"><b>À retenir</b><div class="muted">Le prix que vous étiez prêt à payer, la rareté du stock et le choix « maintenant ou plus tard » : regardez l'écran de la classe pour comprendre comment les prix ont bougé.</div></div>`;
+}
+</script>
+</body>
+</html>

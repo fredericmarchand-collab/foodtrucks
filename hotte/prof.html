@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Hotte aux bonnes affaires — écran du professeur</title>
+<link rel="stylesheet" href="hotte.css">
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+  <div class="row between" style="margin-bottom:10px">
+    <div><h1>🎄 LA HOTTE AUX BONNES AFFAIRES</h1><div class="muted" id="sub">Chasse aux cadeaux en direct : prix dynamiques, stocks limités.</div></div>
+    <div class="row"><button class="sec" id="bProj">Vue classe</button></div>
+  </div>
+
+  <div id="start" class="box">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+      <div>
+        <h2>Nouvelle partie</h2>
+        <label>Nombre d'élèves attendus</label><input id="nPl" type="number" value="22" min="4" max="40">
+        <label>Rareté des cadeaux</label>
+        <select id="rar"><option value="faible">Faible (stock généreux)</option><option value="moyenne" selected>Moyenne</option><option value="forte">Forte (très peu de stock)</option></select>
+        <div style="margin-top:12px"><button class="gold" id="bCreate">Créer la partie</button></div>
+      </div>
+      <div>
+        <h2>Reprendre une partie</h2>
+        <label>Code (4 caractères)</label><input id="rCode" maxlength="4" style="text-transform:uppercase;letter-spacing:6px;font-size:22px" placeholder="ABCD">
+        <div style="margin-top:12px"><button class="sec" id="bResume">Reprendre</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="game" class="hidden">
+    <div class="box">
+      <div class="row between" style="align-items:flex-start">
+        <div><div class="muted">Code de la partie</div><div class="code" id="code">----</div><div class="muted" style="font-size:13px;margin-top:6px">Page élève : <b id="url"></b></div></div>
+        <div id="qr"></div>
+        <div style="text-align:right"><div class="muted">Calendrier</div><div class="big" id="jBig">—</div><div class="pill" id="phase" style="margin-top:6px"></div><div class="muted" id="nJ" style="margin-top:6px"></div></div>
+      </div>
+      <div class="mission" style="margin-top:12px"><b>🎯 Mission de la classe :</b> offrir vos 3 cadeaux en payant le moins possible. <b>Gain = valeur du cadeau pour vous − prix payé.</b> Un cadeau non acheté ne rapporte rien. Vainqueur : le gain total le plus élevé.</div>
+      <div class="row ctl" id="actions" style="margin-top:12px"></div>
+    </div>
+
+    <div id="liveBox"></div>
+    <div id="finalBox"></div>
+  </div>
+</div>
+
+<script type="module">
+import { db, ref, onValue, set, update, get, esc, eur, newCode, now, CATALOGUE, DAYS, RARETE, makeItems, priceOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
+import { snow } from "./snow.js";
+snow(24);
+const $ = id => document.getElementById(id);
+let code = null, G = null, view = "live";
+const COLORS = ["#ff6b6b", "#f4c542", "#7be0a8", "#6ea8ff", "#c792ea", "#4dd0e1", "#ffab91", "#e0e0e0"];
+
+$("bProj").onclick = () => document.body.classList.toggle("proj");
+$("bCreate").onclick = async () => {
+  const N = Number($("nPl").value) || 22, rar = $("rar").value, c = newCode();
+  const items = makeItems(N, RARETE[rar]); const sold = {}; items.forEach(i => { sold[i.id] = 0; });
+  await set(ref(db, "hotte/" + c), { config: { N, rar, items, created: now() }, state: { phase: "lobby", open: false, j: DAYS[0], sold } });
+  open(c);
+};
+$("bResume").onclick = () => { const c = $("rCode").value.trim().toUpperCase(); if (c.length === 4) open(c); };
+const q = new URLSearchParams(location.search).get("code") || localStorage.getItem("hotte_prof");
+if (q && q.length === 4) open(q.toUpperCase());
+
+function open(c) {
+  code = c; localStorage.setItem("hotte_prof", c);
+  $("start").classList.add("hidden"); $("game").classList.remove("hidden"); $("code").textContent = c;
+  const url = location.href.replace(/prof\.html.*$/, "") + "index.html?code=" + c;
+  $("url").textContent = url;
+  $("qr").innerHTML = `<img alt="QR code" width="130" height="130" style="background:#fff;padding:6px;border-radius:10px" src="https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(url)}">`;
+  onValue(ref(db, "hotte/" + c), s => { G = s.val(); if (G) render(); });
+}
+const sref = () => ref(db, "hotte/" + code + "/state");
+const prices = (sold, j) => { const o = {}; G.config.items.forEach(it => { o[it.id] = priceOf(it, sold[it.id] || 0, j); }); return o; };
+async function setDay(j) {
+  const sold = G.state.sold || {};
+  await update(sref(), { j });
+  await set(ref(db, "hotte/" + code + "/history/j" + j), prices(sold, j));
+}
+async function openSale() {
+  await update(sref(), { open: true, phase: "sale" });
+  await set(ref(db, "hotte/" + code + "/history/j" + G.state.j), prices(G.state.sold || {}, G.state.j));
+}
+const pause = v => update(sref(), { open: v });
+async function finish() {
+  await set(ref(db, "hotte/" + code + "/history/j0"), prices(G.state.sold || {}, 1));
+  await update(sref(), { open: false, phase: "final" });
+}
+
+function render() {
+  const s = G.state, pl = G.players || {}, n = Object.keys(pl).length;
+  $("jBig").textContent = s.phase === "final" ? "🎄 24 déc." : fmtJ(s.j);
+  $("phase").textContent = s.phase === "lobby" ? "Accueil des élèves" : s.phase === "final" ? "Noël est arrivé" : s.open ? "Vente ouverte" : "Vente en pause";
+  $("nJ").textContent = n + " élève" + (n > 1 ? "s" : "") + " connecté" + (n > 1 ? "s" : "");
+  $("sub").textContent = "Rareté " + G.config.rar + " · " + G.config.items[0].stock + " exemplaires par cadeau";
+  const a = [];
+  if (s.phase === "lobby") a.push(`<button class="ok" id="aOpen">Ouvrir la vente (${esc(fmtJ(s.j))})</button>`);
+  if (s.phase === "sale") {
+    a.push(`<span class="muted">Faire avancer le calendrier :</span>`);
+    DAYS.forEach(j => a.push(`<button class="${j === s.j ? "gold" : "sec"}" data-j="${j}" ${j > s.j ? "disabled" : ""}>${fmtJ(j)}</button>`));
+    a.push(`<button class="sec" id="aPause">${s.open ? "⏸ Pause" : "▶ Reprendre"}</button><button id="aEnd">🎄 Noël : clôturer</button>`);
+  }
+  $("actions").innerHTML = a.join("");
+  const o = id => $(id); if (o("aOpen")) o("aOpen").onclick = openSale;
+  document.querySelectorAll("#actions button[data-j]").forEach(b => b.onclick = () => setDay(Number(b.dataset.j)));
+  if (o("aPause")) o("aPause").onclick = () => pause(!s.open);
+  if (o("aEnd")) o("aEnd").onclick = () => { if (confirm("Clôturer la vente et révéler le palmarès ?")) finish(); };
+  renderLive(); renderFinal();
+}
+
+function renderLive() {
+  const s = G.state, pl = G.players || {}, box = $("liveBox");
+  if (s.phase === "final") { box.innerHTML = ""; return; }
+  const dem = {}; Object.values(pl).forEach(p => Object.keys(p.wishes || {}).forEach(id => { dem[id] = (dem[id] || 0) + 1; }));
+  let h = `<div class="box"><h2>La Hotte en direct</h2><table><tr><th></th><th>Cadeau</th><th class="n">Catalogue</th><th class="n">Prix actuel</th><th>Stock vendu</th><th class="n">Restants</th><th class="n">Élèves qui le veulent</th></tr>`;
+  G.config.items.forEach(it => {
+    const sold = (s.sold || {})[it.id] || 0, pr = priceOf(it, sold, s.j), pct = Math.round(sold / it.stock * 100);
+    h += `<tr><td style="font-size:26px">${it.emoji}</td><td>${esc(it.name)}</td><td class="n">${eur(it.base)}</td><td class="n"><b style="font-size:20px;color:${pr > it.base ? "var(--bad)" : "var(--ok)"}">${eur(pr)}</b></td><td style="width:22%"><div class="bar"><i style="width:${pct}%"></i></div></td><td class="n">${it.stock - sold} / ${it.stock}</td><td class="n">${dem[it.id] || 0}</td></tr>`;
+  });
+  h += `</table></div>`;
+  const buyers = new Set(Object.values(G.purchases || {}).map(x => x.pid));
+  const feed = Object.values(G.purchases || {}).sort((a, b) => b.t - a.t).slice(0, 8);
+  h += `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))"><div class="box"><h2>Derniers achats</h2>${feed.length ? feed.map(x => { const it = G.config.items.find(i => i.id === x.item); return `<div style="margin:5px 0">${it.emoji} <b>${esc(x.name)}</b> a offert ${esc(it.name)} à <b>${eur(x.price)}</b> <span class="muted">(${esc(fmtJ(x.j))})</span></div>`; }).join("") : '<div class="muted">Aucun achat pour l\'instant.</div>'}</div>
+  <div class="box"><h2>Où en est la classe ?</h2><div class="muted">${buyers.size} élève${buyers.size > 1 ? "s" : ""} sur ${Object.keys(pl).length} ${buyers.size > 1 ? "ont" : "a"} déjà acheté au moins un cadeau.</div><div style="margin-top:8px" class="muted">Cadeaux achetés : ${Object.values(s.sold || {}).reduce((a, b) => a + b, 0)} sur ${G.config.items.reduce((a, i) => a + i.stock, 0)} en stock.</div></div></div>`;
+  box.innerHTML = h;
+}
+
+function renderFinal() {
+  const box = $("finalBox"), s = G.state;
+  if (s.phase !== "final") { box.innerHTML = ""; return; }
+  const T = titres(G.players), L = T.liste, items = G.config.items;
+  const medal = i => ["🥇", "🥈", "🥉"][i] || (i + 1) + "e";
+  let h = `<div class="box"><h2>🏆 Le palmarès de Noël</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">` +
+    T.titres.map(t => `<div class="title-card"><div class="em">${t.emoji}</div><div><b>${esc(t.titre)}</b><div style="font-size:22px;color:var(--gold);font-weight:900">${esc(t.who.name)}</div><div class="muted">${esc(t.txt)}</div></div></div>`).join("") + `</div></div>`;
+  h += `<div class="box"><h2>Classement général (gain total)</h2><table><tr><th></th><th>Élève</th><th class="n">Cadeaux</th><th class="n">Dépensé</th><th class="n">Économie vs catalogue</th><th class="n">Gain</th></tr>` +
+    L.map((x, i) => `<tr><td>${medal(i)}</td><td><b>${esc(x.name)}</b></td><td class="n">${x.n} / 3</td><td class="n">${eur(x.spent)}</td><td class="n">${x.eco >= 0 ? "+" : "−"}${eur(Math.abs(x.eco))}</td><td class="n" style="color:${x.sat >= 0 ? "var(--ok)" : "var(--bad)"}"><b>${x.sat >= 0 ? "+" : "−"}${eur(Math.abs(x.sat))}</b></td></tr>`).join("") + `</table></div>`;
+  // Analyse : prix payés par moment d'achat
+  const buys = Object.values(G.purchases || {});
+  const early = buys.filter(b => b.j >= 14), mid = buys.filter(b => b.j < 14 && b.j > 7), late = buys.filter(b => b.j <= 7);
+  const avg = (arr) => arr.length ? Math.round(arr.reduce((a, b) => a + b.price / items.find(i => i.id === b.item).base, 0) / arr.length * 100) : null;
+  const row = (lbl, arr) => `<tr><td>${lbl}</td><td class="n">${arr.length}</td><td class="n">${avg(arr) === null ? "—" : avg(arr) + " %"}</td></tr>`;
+  h += `<div class="box"><h2>Ce qui s'est passé</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))"><div><b>Prix payé selon le moment (en % du prix catalogue)</b><table><tr><th>Moment</th><th class="n">Achats</th><th class="n">Prix moyen payé</th></tr>${row("Tôt (J-23 à J-14)", early)}${row("Milieu (J-10)", mid)}${row("Tard (J-7 à J-1)", late)}</table><div class="muted" style="margin-top:6px">Cadeaux non vendus à Noël : ${items.reduce((a, i) => a + i.stock - ((G.state.sold || {})[i.id] || 0), 0)} sur ${items.reduce((a, i) => a + i.stock, 0)}.</div></div><div>${chart()}</div></div></div>`;
+  h += `<div class="box"><h2>🎓 Ce que vous venez de vivre</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+    <div class="mission"><b>Le consentement à payer</b><br>Chaque cadeau valait une somme précise pour vous. Au-delà, acheter n'avait plus d'intérêt : c'est la limite de ce que vous acceptez de payer.</div>
+    <div class="mission"><b>La rareté fait monter les prix</b><br>Plus le stock fondait, plus le prix montait : le vendeur adapte son prix à la demande et au stock restant (yield management).</div>
+    <div class="mission"><b>Acheter maintenant ou attendre ?</b><br>Attendre pouvait faire baisser le prix si les autres n'achetaient pas, mais il fallait risquer la rupture de stock.</div></div>
+    <p><b>À noter dans votre cahier :</b> 1) Pourquoi le prix d'un même cadeau a-t-il varié ? 2) Quelle stratégie vous a rapporté le plus : acheter tôt ou tard ? Justifiez avec un chiffre. 3) Que ferait un vendeur pour ne pas avoir de stock invendu à Noël ?</p></div>`;
+  box.innerHTML = h;
+}
+
+function chart() {
+  const hist = G.history || {}, keys = DAYS.concat([0]).filter(j => hist["j" + j]);
+  if (keys.length < 2) return "";
+  const W = 520, H = 260, L = 44, R = 10, T = 12, Bt = 28, items = G.config.items;
+  const all = []; keys.forEach(j => items.forEach(it => all.push(hist["j" + j][it.id])));
+  const mx = Math.max(...all), mn = Math.min(...all);
+  const x = i => L + i / (keys.length - 1) * (W - L - R), y = v => T + (mx - v) / ((mx - mn) || 1) * (H - T - Bt);
+  let sv = `<svg class="chart" viewBox="0 0 ${W} ${H}">`;
+  [mn, mx].forEach(v => { sv += `<text x="2" y="${y(v) + 4}">${v} €</text>`; });
+  keys.forEach((j, i) => { sv += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${j === 0 ? "24/12" : "J-" + j}</text>`; });
+  items.forEach((it, k) => { const pts = keys.map((j, i) => x(i) + "," + y(hist["j" + j][it.id])).join(" "); sv += `<polyline fill="none" stroke="${COLORS[k]}" stroke-width="2.5" points="${pts}"/>`; });
+  return `<b>Évolution des prix des cadeaux</b>${sv}</svg><div class="row" style="font-size:12px;margin-top:4px">${items.map((it, k) => `<span style="color:${COLORS[k]}">● ${it.emoji}</span>`).join("")}</div>`;
+}
+</script>
+</body>
+</html>
