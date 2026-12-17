@@ -24,6 +24,6 @@ Jeu par équipes (3 à 10) : 6 jours (19 → 24 décembre), chaque équipe fixe 
 
 ## 🎁 Quiz « Les prix de Noël » (dossier `quiz/`)
 
-15 questions (Hotte, Chalet, politiques tarifaires), 30 s par question, correction et notion à retenir après chaque question. Test noté : nom et prénom obligatoires, pas de classement. Export Excel (.xlsx : Résultats, Questions, Détail) depuis l'écran professeur.
+15 questions (constats ONDES, Hotte, Chalet + dossier 5 « Les politiques tarifaires »), 30 s par question, correction et notion à retenir après chaque question. Test noté : nom et prénom obligatoires, pas de classement. Export Excel (.xlsx : Résultats, Questions, Détail) depuis l'écran professeur.
 - `quiz/prof.html`, `quiz/eleve.html`, `quiz/quiz-data.js` (questions modifiables), `quiz/xlsx.mini.min.js` (SheetJS, export)
 - Données Firebase sous `quiz/<code>`
