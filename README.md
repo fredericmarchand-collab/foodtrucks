@@ -27,3 +27,6 @@ Jeu par équipes (3 à 10) : 6 jours (19 → 24 décembre), chaque équipe fixe 
 15 questions (constats ONDES, Hotte, Chalet + dossier 5 « Les politiques tarifaires »), 30 s par question, correction et notion à retenir après chaque question. Test noté : nom et prénom obligatoires, pas de classement. Export Excel (.xlsx : Résultats, Questions, Détail) depuis l'écran professeur.
 - `quiz/prof.html`, `quiz/eleve.html`, `quiz/quiz-data.js` (questions modifiables), `quiz/xlsx.mini.min.js` (SheetJS, export)
 - Données Firebase sous `quiz/<code>`
+
+## 🎄 Accueil des jeux de Noël (dossier `noel/`)
+Page d'accueil avec une vignette par activité (Hotte, Chalet, Quiz), les boutons « Écran professeur » et « Page élève », et un champ pour rejoindre une partie avec un code. Adresse : `/noel/`.

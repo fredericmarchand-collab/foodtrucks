@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les jeux de Noël — accueil</title>
+<link rel="stylesheet" href="../hotte/hotte.css">
+<style>
+.wrap{max-width:1000px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px}
+.tile{background:rgba(20,80,58,.92);border:2px solid var(--line);border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.tile .em{font-size:64px;line-height:1}
+.tile h2{font-size:22px;margin:0}
+.tile p{margin:0;color:var(--muted);font-size:15px;flex:1}
+.tile .tag{font-size:12px;font-weight:800;letter-spacing:1px;color:var(--muted)}
+.tile a{text-decoration:none}.tile button{width:100%}
+.tile.t1{border-color:#d63b3b}.tile.t2{border-color:#f4c542}.tile.t3{border-color:#4a90e2}
+.join{margin-top:18px}.join .row input{max-width:200px;text-transform:uppercase;letter-spacing:6px;font-size:22px;text-align:center}
+</style>
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+  <h1 style="margin-top:14px">🎄 LES JEUX DE NOËL</h1>
+  <div class="muted">Mercatique · Les prix, entre raison et illusion · une activité = un écran professeur + une page pour les élèves</div>
+
+  <div class="tiles">
+    <div class="tile t1"><div class="tag">1 · JEU INDIVIDUEL · 8 À 10 MIN</div><div class="em">🎁</div><h2>La Hotte aux bonnes affaires</h2>
+      <p>Chaque élève achète 3 cadeaux dont les prix varient avec le stock, la date et une carte événement.</p>
+      <a href="../hotte/prof.html"><button class="gold">Écran professeur</button></a><a href="../hotte/index.html"><button class="sec">Page élève</button></a></div>
+    <div class="tile t2"><div class="tag">2 · JEU D'ÉQUIPES · 20 À 30 MIN</div><div class="em">🛖</div><h2>Le Chalet du marché de Noël</h2>
+      <p>3 à 10 équipes fixent leurs prix sur 6 jours face à une demande aléatoire : élasticité, stock, invendus.</p>
+      <a href="../chalet/prof.html"><button class="gold">Écran professeur</button></a><a href="../chalet/equipe.html"><button class="sec">Page équipe</button></a></div>
+    <div class="tile t3"><div class="tag">3 · QUIZ NOTÉ · 15 À 20 MIN</div><div class="em">📝</div><h2>Quiz « Les prix de Noël »</h2>
+      <p>15 questions chronométrées sur le dossier 5 et les constats des jeux. Export Excel des notes.</p>
+      <a href="../quiz/prof.html"><button class="gold">Écran professeur</button></a><a href="../quiz/eleve.html"><button class="sec">Page élève</button></a></div>
+  </div>
+
+  <div class="box join"><h2>Un élève a un code ?</h2>
+    <div class="muted" style="margin-bottom:8px">Saisissez le code à 4 caractères puis choisissez le jeu.</div>
+    <div class="row"><input id="code" maxlength="4" placeholder="ABCD" autocomplete="off">
+      <button class="sec" data-go="../hotte/index.html">Hotte</button><button class="sec" data-go="../chalet/equipe.html">Chalet</button><button class="sec" data-go="../quiz/eleve.html">Quiz</button></div>
+    <div class="err" id="err"></div></div>
+  <p class="muted" style="font-size:13px">Astuce : ajoutez cette page à vos favoris ou à l'écran d'accueil de votre téléphone pour la retrouver en un clic.</p>
+</div>
+<script type="module">
+import { snow } from "../hotte/snow.js";
+snow(24);
+document.querySelectorAll("button[data-go]").forEach(b => b.onclick = () => {
+  const c = document.getElementById("code").value.trim().toUpperCase();
+  if (!/^[A-Z2-9]{4}$/.test(c)) { document.getElementById("err").textContent = "Le code comporte 4 caractères (lettres et chiffres 2 à 9)."; return; }
+  location.href = b.dataset.go + "?code=" + c;
+});
+</script>
+</body>
+</html>
