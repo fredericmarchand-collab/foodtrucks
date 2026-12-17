@@ -11,7 +11,7 @@
 <div class="wrap">
   <div class="row between" style="margin-bottom:10px">
     <div><h1>🛖 LE CHALET DU MARCHÉ DE NOËL</h1><div class="muted">Chaque équipe tient un chalet : 6 jours pour vendre, le soir du 24 ce qui reste est perdu.</div></div>
-    <div class="row"><button class="sec" id="bProj">Vue classe</button></div>
+    <div class="row"><button class="sec" id="bNew">Nouvelle partie</button><button class="sec" id="bProj">Vue classe</button></div>
   </div>
 
   <div id="start" class="box">
@@ -58,14 +58,24 @@ const $ = id => document.getElementById(id);
 let code = null, G = null, computing = false, viewR = null;
 
 $("bProj").onclick = () => document.body.classList.toggle("proj");
+$("bNew").onclick = () => { localStorage.removeItem("chalet_prof"); location.href = location.pathname; };
 $("bCreate").onclick = async () => {
   const n = Math.max(3, Math.min(10, Number($("nT").value) || 7)), c = newCode();
   await set(ref(db, "chalet/" + c), { config: { nTeams: n, created: now() }, state: { phase: "lobby", round: 0, ev: "none", endAt: 0 } });
   open(c);
 };
 $("bResume").onclick = () => { const c = $("rCode").value.trim().toUpperCase(); if (c.length === 4) open(c); };
-const q = new URLSearchParams(location.search).get("code") || localStorage.getItem("chalet_prof");
+const q = new URLSearchParams(location.search).get("code");
 if (q && q.length === 4) open(q.toUpperCase());
+else {
+  const last = localStorage.getItem("chalet_prof");
+  if (last && last.length === 4) {
+    $("rCode").value = last;
+    const n = document.createElement("div"); n.className = "muted"; n.style.marginTop = "8px";
+    n.textContent = "Dernière partie utilisée sur cet ordinateur : " + last + ". Cliquez sur Reprendre pour la rouvrir, ou créez une nouvelle partie.";
+    $("rCode").parentElement.appendChild(n);
+  }
+}
 
 function open(c) {
   code = c; localStorage.setItem("chalet_prof", c);

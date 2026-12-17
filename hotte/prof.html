@@ -11,7 +11,7 @@
 <div class="wrap">
   <div class="row between" style="margin-bottom:10px">
     <div><h1>🎄 LA HOTTE AUX BONNES AFFAIRES</h1><div class="muted" id="sub">Chasse aux cadeaux en direct : prix dynamiques, stocks limités.</div></div>
-    <div class="row"><button class="sec" id="bProj">Vue classe</button></div>
+    <div class="row"><button class="sec" id="bNew">Nouvelle partie</button><button class="sec" id="bProj">Vue classe</button></div>
   </div>
 
   <div id="start" class="box">
@@ -57,6 +57,7 @@ let code = null, G = null, view = "live";
 const COLORS = ["#ff6b6b", "#f4c542", "#7be0a8", "#6ea8ff", "#c792ea", "#4dd0e1", "#ffab91", "#e0e0e0"];
 
 $("bProj").onclick = () => document.body.classList.toggle("proj");
+$("bNew").onclick = () => { localStorage.removeItem("hotte_prof"); location.href = location.pathname; };
 $("bCreate").onclick = async () => {
   const N = Number($("nPl").value) || 22, rar = $("rar").value, c = newCode();
   const items = makeItems(N, RARETE[rar]); const sold = {}; items.forEach(i => { sold[i.id] = 0; });
@@ -64,8 +65,17 @@ $("bCreate").onclick = async () => {
   open(c);
 };
 $("bResume").onclick = () => { const c = $("rCode").value.trim().toUpperCase(); if (c.length === 4) open(c); };
-const q = new URLSearchParams(location.search).get("code") || localStorage.getItem("hotte_prof");
+const q = new URLSearchParams(location.search).get("code");
 if (q && q.length === 4) open(q.toUpperCase());
+else {
+  const last = localStorage.getItem("hotte_prof");
+  if (last && last.length === 4) {
+    $("rCode").value = last;
+    const n = document.createElement("div"); n.className = "muted"; n.style.marginTop = "8px";
+    n.textContent = "Dernière partie utilisée sur cet ordinateur : " + last + ". Cliquez sur Reprendre pour la rouvrir, ou créez une nouvelle partie.";
+    $("rCode").parentElement.appendChild(n);
+  }
+}
 
 function open(c) {
   code = c; localStorage.setItem("hotte_prof", c);
