@@ -4,12 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Les jeux de Noël — accueil</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/accueil-192.png">
+<link rel="apple-touch-icon" href="icons/accueil-180.png">
+<meta name="theme-color" content="#0b2e1f">
+<meta name="apple-mobile-web-app-title" content="Jeux de Noël">
 <link rel="stylesheet" href="../hotte/hotte.css">
 <style>
 .wrap{max-width:1000px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px}
 .tile{background:rgba(20,80,58,.92);border:2px solid var(--line);border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:10px}
-.tile .em{font-size:64px;line-height:1}
+.tile .ic{width:84px;height:84px;border-radius:20px}
 .tile h2{font-size:22px;margin:0}
 .tile p{margin:0;color:var(--muted);font-size:15px;flex:1}
 .tile .tag{font-size:12px;font-weight:800;letter-spacing:1px;color:var(--muted)}
@@ -21,17 +26,17 @@
 <body>
 <div class="garland"></div>
 <div class="wrap">
-  <h1 style="margin-top:14px">🎄 LES JEUX DE NOËL</h1>
+  <h1 style="margin-top:14px;display:flex;align-items:center;gap:12px"><img src="icons/accueil-192.png" alt="" width="52" height="52" style="border-radius:14px">LES JEUX DE NOËL</h1>
   <div class="muted">Mercatique · Les prix, entre raison et illusion · une activité = un écran professeur + une page pour les élèves</div>
 
   <div class="tiles">
-    <div class="tile t1"><div class="tag">1 · JEU INDIVIDUEL · 8 À 10 MIN</div><div class="em">🎁</div><h2>La Hotte aux bonnes affaires</h2>
+    <div class="tile t1"><div class="tag">1 · JEU INDIVIDUEL · 8 À 10 MIN</div><img class="ic" src="icons/hotte-192.png" alt=""><h2>La Hotte aux bonnes affaires</h2>
       <p>Chaque élève achète 3 cadeaux dont les prix varient avec le stock, la date et une carte événement.</p>
       <a href="../hotte/prof.html"><button class="gold">Écran professeur</button></a><a href="../hotte/index.html"><button class="sec">Page élève</button></a></div>
-    <div class="tile t2"><div class="tag">2 · JEU D'ÉQUIPES · 20 À 30 MIN</div><div class="em">🛖</div><h2>Le Chalet du marché de Noël</h2>
+    <div class="tile t2"><div class="tag">2 · JEU D'ÉQUIPES · 20 À 30 MIN</div><img class="ic" src="icons/chalet-192.png" alt=""><h2>Le Chalet du marché de Noël</h2>
       <p>3 à 10 équipes fixent leurs prix sur 6 jours face à une demande aléatoire : élasticité, stock, invendus.</p>
       <a href="../chalet/prof.html"><button class="gold">Écran professeur</button></a><a href="../chalet/equipe.html"><button class="sec">Page équipe</button></a></div>
-    <div class="tile t3"><div class="tag">3 · QUIZ NOTÉ · 15 À 20 MIN</div><div class="em">📝</div><h2>Quiz « Les prix de Noël »</h2>
+    <div class="tile t3"><div class="tag">3 · QUIZ NOTÉ · 15 À 20 MIN</div><img class="ic" src="icons/quiz-192.png" alt=""><h2>Quiz « Les prix de Noël »</h2>
       <p>15 questions chronométrées sur le dossier 5 et les constats des jeux. Export Excel des notes.</p>
       <a href="../quiz/prof.html"><button class="gold">Écran professeur</button></a><a href="../quiz/eleve.html"><button class="sec">Page élève</button></a></div>
   </div>
@@ -41,7 +46,7 @@
     <div class="row"><input id="code" maxlength="4" placeholder="ABCD" autocomplete="off">
       <button class="sec" data-go="../hotte/index.html">Hotte</button><button class="sec" data-go="../chalet/equipe.html">Chalet</button><button class="sec" data-go="../quiz/eleve.html">Quiz</button></div>
     <div class="err" id="err"></div></div>
-  <p class="muted" style="font-size:13px">Astuce : ajoutez cette page à vos favoris ou à l'écran d'accueil de votre téléphone pour la retrouver en un clic.</p>
+  <p class="muted" style="font-size:13px">Astuce : sur téléphone, « Ajouter à l'écran d'accueil » ; sur ordinateur (Chrome ou Edge), menu ⋮ puis « Installer cette application » pour obtenir une icône de Noël.</p>
 </div>
 <script type="module">
 import { snow } from "../hotte/snow.js";
