@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz : Les prix de Noël — écran du professeur</title>
+<link rel="stylesheet" href="../hotte/hotte.css">
+<style>.bigq{font-size:30px;font-weight:900;line-height:1.25}.po{display:flex;align-items:center;gap:12px;margin:10px 0;padding:14px 16px;border-radius:14px;background:#0f3d2a;border:2px solid #2f7a5a;font-size:22px;position:relative;overflow:hidden}.po .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(244,197,66,.22)}.po>*{position:relative}.po.ok{border-color:#3fd07f;background:#14573a}.po.dim{opacity:.55}.po b.l{background:var(--gold);color:#222;border-radius:8px;padding:2px 11px}.proj .bigq{font-size:40px}.proj .po{font-size:28px}</style>
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+  <div class="row between" style="margin-bottom:10px">
+    <div><h1>🎁 QUIZ : LES PRIX DE NOËL</h1><div class="muted">15 questions : Hotte, Chalet et politiques tarifaires. Test noté.</div></div>
+    <div class="row"><button class="sec" id="bNew">Nouvelle partie</button><button class="sec" id="bProj">Vue classe</button></div>
+  </div>
+  <div id="start" class="box">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+      <div><h2>Nouvelle partie</h2><div class="muted">Les élèves saisissent leur nom et leur prénom. Chaque question dure 30 secondes.</div><div style="margin-top:12px"><button class="gold" id="bCreate">Créer la partie</button></div></div>
+      <div><h2>Reprendre une partie</h2><label>Code (4 caractères)</label><input id="rCode" maxlength="4" style="text-transform:uppercase;letter-spacing:6px;font-size:22px" placeholder="ABCD"><div style="margin-top:12px"><button class="sec" id="bResume">Reprendre</button></div></div>
+    </div>
+  </div>
+  <div id="game" class="hidden">
+    <div class="box">
+      <div class="row between" style="align-items:flex-start">
+        <div><div class="muted">Code de la partie</div><div class="code" id="code">----</div><div class="muted" style="font-size:13px;margin-top:6px">Page élève : <b id="url"></b></div></div>
+        <div id="qr"></div>
+        <div style="text-align:right"><div class="muted" id="qLbl">—</div><div class="big" id="clock">—</div><div class="pill" id="count" style="margin-top:6px"></div></div>
+      </div>
+      <div class="row ctl" id="actions" style="margin-top:12px"></div>
+    </div>
+    <div id="main"></div>
+  </div>
+</div>
+<script src="xlsx.mini.min.js"></script>
+<script type="module">
+import { db, ref, onValue, set, update, get, esc, newCode, now, fmtClock } from "../ft-core.js";
+import { QUESTIONS, LIMIT, TITLE } from "./quiz-data.js";
+import { snow } from "../hotte/snow.js";
+import qrcode from "../hotte/qrcode.mjs";
+snow(14);
+const $ = id => document.getElementById(id);
+const L = "ABCD", N = QUESTIONS.length;
+let code = null, G = null, closing = false;
+$("bProj").onclick = () => document.body.classList.toggle("proj");
+$("bNew").onclick = () => { localStorage.removeItem("quiz_prof"); location.href = location.pathname; };
+$("bCreate").onclick = async () => { const c = newCode(); await set(ref(db, "quiz/" + c), { config: { created: now(), title: TITLE }, state: { phase: "lobby", q: 0, startAt: 0, endAt: 0 } }); open(c); };
+$("bResume").onclick = () => { const c = $("rCode").value.trim().toUpperCase(); if (c.length === 4) open(c); };
+const q0 = new URLSearchParams(location.search).get("code");
+if (q0 && q0.length === 4) open(q0.toUpperCase());
+else { const last = localStorage.getItem("quiz_prof"); if (last && last.length === 4) { $("rCode").value = last; const d = document.createElement("div"); d.className = "muted"; d.style.marginTop = "8px"; d.textContent = "Dernière partie sur cet ordinateur : " + last + ". Reprenez-la ou créez-en une nouvelle."; $("rCode").parentElement.appendChild(d); } }
+
+function open(c) {
+  code = c; localStorage.setItem("quiz_prof", c);
+  $("start").classList.add("hidden"); $("game").classList.remove("hidden"); $("code").textContent = c;
+  const url = location.href.replace(/prof\.html.*$/, "") + "eleve.html?code=" + c; $("url").textContent = url;
+  try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("qr").innerHTML = '<div style="background:#fff;padding:8px;border-radius:10px;line-height:0">' + qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace("<svg", '<svg width="150" height="150"') + "</div>"; } catch (e) {}
+  onValue(ref(db, "quiz/" + c), s => { G = s.val(); if (G) render(); });
+  setInterval(tick, 300);
+}
+const sref = () => ref(db, "quiz/" + code + "/state");
+const startQ = n => update(sref(), { phase: "question", q: n, startAt: now(), endAt: now() + LIMIT * 1000 });
+const reveal = () => update(sref(), { phase: "reveal", endAt: 0 });
+function tick() {
+  if (!G) return; const s = G.state;
+  if (s.phase === "question") { const left = (s.endAt - now()) / 1000; $("clock").textContent = fmtClock(left); if (left <= 0 && !closing) { closing = true; reveal().finally(() => { closing = false; }); } }
+}
+const players = () => Object.entries(G.players || {}).map(([id, p]) => ({ id, nom: p.nom, pre: p.pre })).sort((a, b) => (a.nom + a.pre).localeCompare(b.nom + b.pre, "fr"));
+const ansOf = (n, id) => G.ans && G.ans["q" + n] && G.ans["q" + n][id];
+const okOf = (n, id) => { const a = ansOf(n, id); return a && a.c === QUESTIONS[n].a ? 1 : 0; };
+const score = id => QUESTIONS.reduce((s, _, n) => s + okOf(n, id), 0);
+const note = id => Math.round(score(id) * 20 / N * 10) / 10;
+
+function render() {
+  const s = G.state, P = players(), n = s.q;
+  $("count").textContent = P.length + " élève" + (P.length > 1 ? "s" : "") + " connecté" + (P.length > 1 ? "s" : "");
+  $("qLbl").textContent = s.phase === "lobby" ? "Avant le quiz" : s.phase === "final" ? "Résultats" : "Question " + (n + 1) + " / " + N;
+  if (s.phase !== "question") $("clock").textContent = s.phase === "reveal" ? "✔" : s.phase === "final" ? "🎁" : "—";
+  const a = [];
+  if (s.phase === "lobby") a.push(`<button class="ok" id="aGo">Lancer la question 1</button>`);
+  if (s.phase === "question") a.push(`<button class="sec" id="a10">+10 s</button><button id="aRev">Afficher la correction</button>`);
+  if (s.phase === "reveal") a.push(n < N - 1 ? `<button class="ok" id="aNext">Question ${n + 2}</button>` : `<button class="gold" id="aFin">Voir les résultats</button>`);
+  if (s.phase === "final") a.push(`<button class="gold" id="aXls">⬇ Exporter en Excel (.xlsx)</button>`);
+  $("actions").innerHTML = a.join("");
+  const o = id => $(id);
+  if (o("aGo")) o("aGo").onclick = () => startQ(0);
+  if (o("a10")) o("a10").onclick = () => update(sref(), { endAt: s.endAt + 10000 });
+  if (o("aRev")) o("aRev").onclick = reveal;
+  if (o("aNext")) o("aNext").onclick = () => startQ(n + 1);
+  if (o("aFin")) o("aFin").onclick = () => update(sref(), { phase: "final" });
+  if (o("aXls")) o("aXls").onclick = exportXls;
+  $("main").innerHTML = s.phase === "lobby" ? lobby(P) : s.phase === "question" ? qView(n, P, false) : s.phase === "reveal" ? qView(n, P, true) : finalView(P);
+}
+function lobby(P) {
+  return `<div class="box"><h2>Élèves connectés</h2><div class="row">${P.map(p => `<span class="pill">${esc(p.pre)} ${esc(p.nom)}</span>`).join("") || '<span class="muted">En attente des élèves…</span>'}</div></div>`;
+}
+function qView(n, P, rev) {
+  const Q = QUESTIONS[n], cnt = [0, 0, 0, 0]; let tot = 0;
+  P.forEach(p => { const a = ansOf(n, p.id); if (a) { cnt[a.c]++; tot++; } });
+  let h = `<div class="box"><div class="muted">${esc(Q.src)} · ${tot} / ${P.length} réponses</div><div class="bigq" style="margin-top:6px">${esc(Q.q)}</div>` +
+    Q.opts.map((o, i) => `<div class="po ${rev ? (i === Q.a ? "ok" : "dim") : ""}">${rev ? `<div class="fill" style="width:${tot ? Math.round(cnt[i] / tot * 100) : 0}%"></div>` : ""}<b class="l">${L[i]}</b><span style="flex:1">${esc(o)}</span>${rev ? `<b>${cnt[i]}</b>` : ""}${rev && i === Q.a ? "<span>✔</span>" : ""}</div>`).join("") + `</div>`;
+  if (rev) {
+    const good = cnt[Q.a];
+    h += `<div class="box" style="border:2px solid var(--gold)"><div class="muted">${good} bonne${good > 1 ? "s" : ""} réponse${good > 1 ? "s" : ""} sur ${P.length} (${P.length ? Math.round(good / P.length * 100) : 0} %)</div><div style="font-size:22px;font-weight:900;color:var(--gold);margin:4px 0">🎓 ${esc(Q.notion)}</div><div style="font-size:20px">${esc(Q.exp)}</div></div>`;
+  }
+  return h;
+}
+function stats(P) {
+  const rows = QUESTIONS.map((Q, n) => { const good = P.reduce((s, p) => s + okOf(n, p.id), 0), rep = P.filter(p => ansOf(n, p.id)).length; return { n, Q, good, rep, pct: P.length ? good / P.length : 0 }; });
+  const notes = P.map(p => note(p.id));
+  return { rows, moy: notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : 0, min: notes.length ? Math.min(...notes) : 0, max: notes.length ? Math.max(...notes) : 0 };
+}
+function finalView(P) {
+  const S = stats(P), f1 = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
+  const byNotion = S.rows.slice().sort((a, b) => a.pct - b.pct);
+  return `<div class="box"><h2>Résultats de la classe</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"><div class="mission"><b>Moyenne</b><div style="font-size:30px;font-weight:900">${f1(S.moy)} / 20</div></div><div class="mission"><b>Note la plus basse</b><div style="font-size:30px;font-weight:900">${f1(S.min)}</div></div><div class="mission"><b>Note la plus haute</b><div style="font-size:30px;font-weight:900">${f1(S.max)}</div></div><div class="mission"><b>Élèves</b><div style="font-size:30px;font-weight:900">${P.length}</div></div></div></div>
+  <div class="box"><h2>Notions à reprendre (du moins réussi au plus réussi)</h2><table><tr><th>Question</th><th>Notion</th><th class="n">Réussite</th></tr>${byNotion.map(r => `<tr><td>Q${r.n + 1}</td><td>${esc(r.Q.notion)}</td><td class="n"><b style="color:${r.pct < .5 ? "var(--bad)" : r.pct < .75 ? "var(--gold)" : "var(--ok)"}">${Math.round(r.pct * 100)} %</b></td></tr>`).join("")}</table></div>
+  <div class="box"><h2>Notes (ordre alphabétique)</h2><table><tr><th>Nom</th><th>Prénom</th><th class="n">Bonnes réponses</th><th class="n">Note /20</th></tr>${P.map(p => `<tr><td>${esc(p.nom)}</td><td>${esc(p.pre)}</td><td class="n">${score(p.id)} / ${N}</td><td class="n"><b>${f1(note(p.id))}</b></td></tr>`).join("")}</table></div>`;
+}
+function exportXls() {
+  const P = players(), S = stats(P), wb = XLSX.utils.book_new();
+  const head = ["Nom", "Prénom", "Bonnes réponses", "Note /20"].concat(QUESTIONS.map((_, n) => "Q" + (n + 1)));
+  const A = [head].concat(P.map(p => [p.nom, p.pre, score(p.id), note(p.id)].concat(QUESTIONS.map((_, n) => okOf(n, p.id)))));
+  A.push([]); A.push(["Moyenne de la classe", "", "", Math.round(S.moy * 10) / 10]);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(A), "Résultats");
+  const B = [["N°", "Thème", "Notion", "Question", "Bonne réponse", "Bonnes réponses", "Réponses données", "Taux de réussite (%)"]].concat(S.rows.map(r => [r.n + 1, r.Q.src, r.Q.notion, r.Q.q, L[r.Q.a] + ". " + r.Q.opts[r.Q.a], r.good, r.rep, Math.round(r.pct * 100)]));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(B), "Questions");
+  const C = [["Nom", "Prénom", "Question", "Réponse donnée", "Correct"]];
+  P.forEach(p => QUESTIONS.forEach((Q, n) => { const a = ansOf(n, p.id); C.push([p.nom, p.pre, n + 1, a ? L[a.c] + ". " + Q.opts[a.c] : "(pas de réponse)", okOf(n, p.id) ? "oui" : "non"]); }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(C), "Détail");
+  const d = new Date(), pad = x => String(x).padStart(2, "0");
+  XLSX.writeFile(wb, "Quiz_prix_de_Noel_" + code + "_" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + ".xlsx");
+}
+</script>
+</body>
+</html>

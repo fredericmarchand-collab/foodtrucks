@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz : Les prix de Noël</title>
+<link rel="stylesheet" href="../hotte/hotte.css">
+<style>.wrap{max-width:560px}.opt{display:block;width:100%;text-align:left;margin:8px 0;padding:14px;font-size:17px;border-radius:12px}.opt.sel{outline:3px solid var(--gold)}.opt.ok{background:#1f7a46!important;color:#fff}.opt.ko{background:#8a2b2b!important;color:#fff}</style>
+</head>
+<body>
+<div class="garland"></div>
+<div class="wrap">
+  <div id="join" class="box">
+    <h1>🎁 QUIZ : LES PRIX DE NOËL</h1>
+    <p class="muted">15 questions pour retenir ce que vous avez vécu.</p>
+    <label>Code de la partie</label>
+    <input id="jCode" maxlength="4" style="text-transform:uppercase;letter-spacing:8px;font-size:26px;text-align:center" placeholder="ABCD">
+    <label>Nom</label><input id="jNom" maxlength="24" placeholder="Nom">
+    <label>Prénom</label><input id="jPre" maxlength="24" placeholder="Prénom">
+    <div style="margin-top:14px"><button id="bGo" class="gold" style="width:100%">Entrer dans le quiz</button></div>
+    <div id="jErr" class="err"></div>
+  </div>
+  <div id="game" class="hidden">
+    <div class="row between"><h1 style="font-size:18px">🎁 Quiz</h1><div class="pill" id="clock"></div></div>
+    <div id="body" style="margin-top:10px"></div>
+  </div>
+</div>
+<script type="module">
+import { db, ref, onValue, set, runTransaction, get, esc, now, fmtClock } from "../ft-core.js";
+import { QUESTIONS, LIMIT } from "./quiz-data.js";
+import { snow } from "../hotte/snow.js";
+snow(18);
+const $ = id => document.getElementById(id);
+let code = null, pid = null, G = null, key = "", busy = false;
+const L = "ABCD";
+const q = new URLSearchParams(location.search).get("code");
+if (q) $("jCode").value = q.toUpperCase();
+const saved = (() => { try { return JSON.parse(localStorage.getItem("quiz_me") || "null"); } catch (e) { return null; } })();
+if (saved && (!q || q.toUpperCase() === saved.code)) enter(saved.code, saved.pid);
+
+$("bGo").onclick = async () => {
+  const c = $("jCode").value.trim().toUpperCase(), nom = $("jNom").value.trim(), pre = $("jPre").value.trim();
+  $("jErr").textContent = "";
+  if (c.length !== 4 || !nom || !pre) { $("jErr").textContent = "Code, nom et prénom sont obligatoires."; return; }
+  const cfg = (await get(ref(db, "quiz/" + c + "/config"))).val();
+  if (!cfg) { $("jErr").textContent = "Code inconnu : vérifiez avec votre professeur."; return; }
+  const k = "quiz_pid_" + c + "_" + (nom + pre).toLowerCase();
+  let id = localStorage.getItem(k);
+  if (!id || !(await get(ref(db, "quiz/" + c + "/players/" + id))).val()) {
+    id = "p" + Math.random().toString(36).slice(2, 9);
+    await set(ref(db, "quiz/" + c + "/players/" + id), { nom, pre, t: Date.now() });
+    localStorage.setItem(k, id);
+  }
+  localStorage.setItem("quiz_me", JSON.stringify({ code: c, pid: id }));
+  enter(c, id);
+};
+function enter(c, id) {
+  code = c; pid = id; $("join").classList.add("hidden"); $("game").classList.remove("hidden");
+  onValue(ref(db, "quiz/" + c), s => { G = s.val(); if (G) render(); });
+  setInterval(() => { if (G && G.state.phase === "question") { const left = (G.state.endAt - now()) / 1000; $("clock").textContent = "⏱ " + fmtClock(left); } else $("clock").textContent = ""; }, 300);
+}
+const myAns = n => G.ans && G.ans["q" + n] && G.ans["q" + n][pid];
+function correctCount() { let c = 0; QUESTIONS.forEach((Q, n) => { const a = myAns(n); if (a && a.c === Q.a) c++; }); return c; }
+
+function render() {
+  if (!G.players || !G.players[pid]) { $("body").innerHTML = '<div class="box">Joueur introuvable. <button class="sec" id="rst">Recommencer</button></div>'; $("rst").onclick = () => { localStorage.removeItem("quiz_me"); location.reload(); }; return; }
+  const s = G.state, n = s.q, nk = s.phase + ":" + n;
+  if (s.phase === "question") { if (key !== nk) { key = nk; $("body").innerHTML = questionView(n); bind(n); } else if (myAns(n)) { markSel(n); } return; }
+  key = nk; const B = $("body");
+  if (s.phase === "lobby") B.innerHTML = `<div class="box"><b>Bienvenue ${esc(G.players[pid].pre)} !</b><div class="muted">Le quiz commence bientôt : gardez cet écran ouvert. 15 questions, ${LIMIT} secondes chacune. Réponses à lire sur l'écran de la classe ou sur votre téléphone.</div></div>`;
+  else if (s.phase === "reveal") B.innerHTML = revealView(n);
+  else B.innerHTML = finalView();
+}
+function questionView(n) {
+  const Q = QUESTIONS[n];
+  return `<div class="box"><div class="muted">Question ${n + 1} sur ${QUESTIONS.length} · ${esc(Q.src)}</div><div style="font-size:21px;font-weight:800;margin-top:6px">${esc(Q.q)}</div></div>` +
+    Q.opts.map((o, i) => `<button class="opt sec" data-i="${i}"><b>${L[i]}.</b> ${esc(o)}</button>`).join("") + `<div id="sent" class="muted" style="text-align:center;margin-top:6px"></div>`;
+}
+function markSel(n) { const a = myAns(n); document.querySelectorAll(".opt").forEach(b => { b.disabled = true; b.classList.toggle("sel", a && Number(b.dataset.i) === a.c); }); $("sent").textContent = "✔ Réponse enregistrée. Attendez la correction."; }
+function bind(n) {
+  if (myAns(n)) { markSel(n); return; }
+  document.querySelectorAll(".opt").forEach(b => b.onclick = async () => {
+    if (busy || G.state.endAt - now() <= 0) return; busy = true;
+    const c = Number(b.dataset.i);
+    await runTransaction(ref(db, "quiz/" + code + "/ans/q" + n + "/" + pid), v => v ? undefined : { c, t: now() });
+    busy = false;
+  });
+  if (G.state.endAt - now() <= 0) { document.querySelectorAll(".opt").forEach(b => b.disabled = true); $("sent").textContent = "Temps écoulé."; }
+}
+function revealView(n) {
+  const Q = QUESTIONS[n], a = myAns(n), ok = a && a.c === Q.a;
+  return `<div class="box" style="border:2px solid ${ok ? "var(--ok)" : "var(--bad)"}"><div style="font-size:24px;font-weight:900;color:${ok ? "var(--ok)" : "var(--bad)"}">${ok ? "✔ Bonne réponse !" : a ? "✘ Pas tout à fait" : "⏱ Pas de réponse"}</div><div style="margin-top:6px">Bonne réponse : <b>${L[Q.a]}. ${esc(Q.opts[Q.a])}</b></div></div>` +
+    `<div class="box"><b>🎓 À retenir : ${esc(Q.notion)}</b><div style="margin-top:6px">${esc(Q.exp)}</div></div><div class="muted" style="text-align:center">Vous avez ${correctCount()} bonne${correctCount() > 1 ? "s" : ""} réponse${correctCount() > 1 ? "s" : ""} sur ${n + 1} question${n ? "s" : ""}.</div>`;
+}
+function finalView() {
+  const c = correctCount(), note = Math.round(c * 20 / QUESTIONS.length * 10) / 10;
+  const miss = QUESTIONS.filter((Q, n) => { const a = myAns(n); return !(a && a.c === Q.a); });
+  return `<div class="box"><h2>🎁 Quiz terminé !</h2><p style="font-size:26px;margin:6px 0"><b>${c} / ${QUESTIONS.length}</b></p><div class="muted">Note : ${String(note).replace(".", ",")} / 20</div></div>` +
+    (miss.length ? `<div class="box"><b>Notions à revoir</b><ul style="margin:6px 0 0 18px">${miss.map(Q => `<li>${esc(Q.notion)}</li>`).join("")}</ul></div>` : `<div class="box">Aucune notion à revoir : bravo !</div>`);
+}
+</script>
+</body>
+</html>

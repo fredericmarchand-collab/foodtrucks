@@ -29,6 +29,12 @@
         ".read": "$code.matches(/^[A-Z2-9]{4}$/)",
         ".write": "$code.matches(/^[A-Z2-9]{4}$/)"
       }
+    },
+    "quiz": {
+      "$code": {
+        ".read": "$code.matches(/^[A-Z2-9]{4}$/)",
+        ".write": "$code.matches(/^[A-Z2-9]{4}$/)"
+      }
     }
   }
 }
