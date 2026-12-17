@@ -48,7 +48,7 @@
 </div>
 
 <script type="module">
-import { db, ref, onValue, set, update, get, esc, eur, newCode, now, CATALOGUE, DAYS, RARETE, makeItems, priceOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
+import { db, ref, onValue, set, update, get, esc, eur, newCode, now, CATALOGUE, DAYS, RARETE, EVENTS, drawEvent, makeItems, priceOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
 import { snow } from "./snow.js";
 import qrcode from "./qrcode.mjs";
 snow(24);
@@ -86,19 +86,23 @@ function open(c) {
   onValue(ref(db, "hotte/" + c), s => { G = s.val(); if (G) render(); });
 }
 const sref = () => ref(db, "hotte/" + code + "/state");
-const prices = (sold, j) => { const o = {}; G.config.items.forEach(it => { o[it.id] = priceOf(it, sold[it.id] || 0, j); }); return o; };
+const prices = (sold, j, ev) => { const o = {}; G.config.items.forEach(it => { o[it.id] = priceOf(it, sold[it.id] || 0, j, ev); }); return o; };
 async function setDay(j) {
   const sold = G.state.sold || {};
-  await update(sref(), { j });
-  await set(ref(db, "hotte/" + code + "/history/j" + j), prices(sold, j));
+  const used = Object.values(G.evlog || {});
+  const ev = drawEvent(used);
+  await update(sref(), { j, ev });
+  await set(ref(db, "hotte/" + code + "/evlog/j" + j), ev);
+  await set(ref(db, "hotte/" + code + "/history/j" + j), prices(sold, j, ev));
 }
 async function openSale() {
-  await update(sref(), { open: true, phase: "sale" });
-  await set(ref(db, "hotte/" + code + "/history/j" + G.state.j), prices(G.state.sold || {}, G.state.j));
+  await update(sref(), { open: true, phase: "sale", ev: "calme" });
+  await set(ref(db, "hotte/" + code + "/evlog/j" + G.state.j), "calme");
+  await set(ref(db, "hotte/" + code + "/history/j" + G.state.j), prices(G.state.sold || {}, G.state.j, "calme"));
 }
 const pause = v => update(sref(), { open: v });
 async function finish() {
-  await set(ref(db, "hotte/" + code + "/history/j0"), prices(G.state.sold || {}, 1));
+  await set(ref(db, "hotte/" + code + "/history/j0"), prices(G.state.sold || {}, 1, G.state.ev));
   await update(sref(), { open: false, phase: "final" });
 }
 
@@ -127,9 +131,11 @@ function renderLive() {
   const s = G.state, pl = G.players || {}, box = $("liveBox");
   if (s.phase === "final") { box.innerHTML = ""; return; }
   const dem = {}; Object.values(pl).forEach(p => Object.keys(p.wishes || {}).forEach(id => { dem[id] = (dem[id] || 0) + 1; }));
-  let h = `<div class="box"><h2>La Hotte en direct</h2><table><tr><th></th><th>Cadeau</th><th class="n">Catalogue</th><th class="n">Prix actuel</th><th>Stock vendu</th><th class="n">Restants</th><th class="n">Élèves qui le veulent</th></tr>`;
+  const E = EVENTS[s.ev];
+  let h = (E && s.phase === "sale") ? `<div class="box" style="border:2px solid var(--gold)"><div class="row" style="gap:14px;align-items:center"><div style="font-size:48px">${E.emoji}</div><div><div class="muted">🎴 Carte événement du jour</div><div style="font-size:24px;font-weight:900;color:var(--gold)">${esc(E.titre)}</div><div>${esc(E.txt)}</div><div class="muted" style="margin-top:4px">À faire dire aux élèves : ${esc(E.lecon)}</div></div></div></div>` : "";
+  h += `<div class="box"><h2>La Hotte en direct</h2><table><tr><th></th><th>Cadeau</th><th class="n">Catalogue</th><th class="n">Prix actuel</th><th>Stock vendu</th><th class="n">Restants</th><th class="n">Élèves qui le veulent</th></tr>`;
   G.config.items.forEach(it => {
-    const sold = (s.sold || {})[it.id] || 0, pr = priceOf(it, sold, s.j), pct = Math.round(sold / it.stock * 100);
+    const sold = (s.sold || {})[it.id] || 0, pr = priceOf(it, sold, s.j, s.ev), pct = Math.round(sold / it.stock * 100);
     h += `<tr><td style="font-size:26px">${it.emoji}</td><td>${esc(it.name)}</td><td class="n">${eur(it.base)}</td><td class="n"><b style="font-size:20px;color:${pr > it.base ? "var(--bad)" : "var(--ok)"}">${eur(pr)}</b></td><td style="width:22%"><div class="bar"><i style="width:${pct}%"></i></div></td><td class="n">${it.stock - sold} / ${it.stock}</td><td class="n">${dem[it.id] || 0}</td></tr>`;
   });
   h += `</table></div>`;
@@ -151,13 +157,15 @@ function renderFinal() {
     L.map((x, i) => `<tr><td>${medal(i)}</td><td><b>${esc(x.name)}</b></td><td class="n">${x.n} / 3</td><td class="n">${eur(x.spent)}</td><td class="n">${x.eco >= 0 ? "+" : "−"}${eur(Math.abs(x.eco))}</td><td class="n" style="color:${x.sat >= 0 ? "var(--ok)" : "var(--bad)"}"><b>${x.sat >= 0 ? "+" : "−"}${eur(Math.abs(x.sat))}</b></td></tr>`).join("") + `</table></div>`;
   // Analyse : prix payés par moment d'achat
   const buys = Object.values(G.purchases || {});
-  const early = buys.filter(b => b.j >= 14), mid = buys.filter(b => b.j < 14 && b.j > 7), late = buys.filter(b => b.j <= 7);
+  const early = buys.filter(b => b.j >= 21), mid = buys.filter(b => b.j < 21 && b.j >= 7), late = buys.filter(b => b.j < 7);
   const avg = (arr) => arr.length ? Math.round(arr.reduce((a, b) => a + b.price / items.find(i => i.id === b.item).base, 0) / arr.length * 100) : null;
   const row = (lbl, arr) => `<tr><td>${lbl}</td><td class="n">${arr.length}</td><td class="n">${avg(arr) === null ? "—" : avg(arr) + " %"}</td></tr>`;
-  h += `<div class="box"><h2>Ce qui s'est passé</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))"><div><b>Prix payé selon le moment (en % du prix catalogue)</b><table><tr><th>Moment</th><th class="n">Achats</th><th class="n">Prix moyen payé</th></tr>${row("Tôt (J-23 à J-14)", early)}${row("Milieu (J-10)", mid)}${row("Tard (J-7 à J-1)", late)}</table><div class="muted" style="margin-top:6px">Cadeaux non vendus à Noël : ${items.reduce((a, i) => a + i.stock - ((G.state.sold || {})[i.id] || 0), 0)} sur ${items.reduce((a, i) => a + i.stock, 0)}.</div></div><div>${chart()}</div></div></div>`;
+  h += `<div class="box"><h2>Ce qui s'est passé</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))"><div><b>Prix payé selon le moment (en % du prix catalogue)</b><table><tr><th>Moment</th><th class="n">Achats</th><th class="n">Prix moyen payé</th></tr>${row("Tôt (J-21)", early)}${row("Milieu (J-14 à J-7)", mid)}${row("Tard (J-3 à J-1)", late)}</table><div class="muted" style="margin-top:6px">Cadeaux non vendus à Noël : ${items.reduce((a, i) => a + i.stock - ((G.state.sold || {})[i.id] || 0), 0)} sur ${items.reduce((a, i) => a + i.stock, 0)}.</div></div><div>${chart()}</div></div></div>`;
+  const evs = DAYS.filter(j => (G.evlog || {})["j" + j]).map(j => { const E = EVENTS[G.evlog["j" + j]]; return E ? `<div style="margin:4px 0">${E.emoji} <b>${esc(fmtJ(j))}</b> · ${esc(E.titre)} <span class="muted">— ${esc(E.lecon)}</span></div>` : ""; }).join("");
+  if (evs) h += `<div class="box"><h2>🎴 Les aléas de la partie</h2>${evs}</div>`;
   h += `<div class="box"><h2>🎓 Ce que vous venez de vivre</h2><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
     <div class="mission"><b>Le consentement à payer</b><br>Chaque cadeau valait une somme précise pour vous. Au-delà, acheter n'avait plus d'intérêt : c'est la limite de ce que vous acceptez de payer.</div>
-    <div class="mission"><b>La rareté fait monter les prix</b><br>Plus le stock fondait, plus le prix montait : le vendeur adapte son prix à la demande et au stock restant (yield management).</div>
+    <div class="mission"><b>La rareté et les aléas font bouger les prix</b><br>Plus le stock fondait, plus le prix montait : le vendeur adapte son prix à la demande et au stock restant (yield management).</div>
     <div class="mission"><b>Acheter maintenant ou attendre ?</b><br>Attendre pouvait faire baisser le prix si les autres n'achetaient pas, mais il fallait risquer la rupture de stock.</div></div>
     <p><b>À noter dans votre cahier :</b> 1) Pourquoi le prix d'un même cadeau a-t-il varié ? 2) Quelle stratégie vous a rapporté le plus : acheter tôt ou tard ? Justifiez avec un chiffre. 3) Que ferait un vendeur pour ne pas avoir de stock invendu à Noël ?</p></div>`;
   box.innerHTML = h;

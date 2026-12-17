@@ -14,15 +14,31 @@ export const CATALOGUE = [
   { id: "i7", name: "Peluche géante", emoji: "🧸", base: 35 }
 ];
 // Jours avant Noël : le professeur fait avancer le calendrier
-export const DAYS = [23, 18, 14, 10, 7, 5, 3, 2, 1];
+export const DAYS = [21, 14, 7, 3, 1];
 export const RARETE = { faible: 0.9, moyenne: 0.7, forte: 0.5 };
 
 // Même logique que la billetterie ONDES, appliquée à chaque cadeau
-export function priceOf(it, sold, j) {
+// Cartes événement : un aléa commun à toute la classe, tiré à chaque nouvelle date (multiplicateur de prix par cadeau)
+export const EVENTS = {
+  calme: { emoji: "☀️", titre: "Journée calme", txt: "Rien de spécial aujourd'hui : les prix suivent seulement le stock et la date.", lecon: "Sans événement, le prix évolue avec la demande et le stock restant (yield management).", fx: () => 1 },
+  froid: { emoji: "🥶", titre: "Vague de froid", txt: "Il fait très froid sur toute la France : tout le monde veut une écharpe bien chaude.", lecon: "Un facteur externe (la météo) fait varier la demande, donc le prix.", fx: it => it.id === "i2" ? 1.3 : 1 },
+  buzz: { emoji: "📱", titre: "Buzz sur les réseaux sociaux", txt: "Un influenceur présente le casque audio et la montre connectée : ils deviennent la tendance de Noël.", lecon: "Un effet de mode fait monter la demande : l'entreprise peut relever son prix.", fx: it => (it.id === "i0" || it.id === "i6") ? 1.25 : 1 },
+  concurrent: { emoji: "🏷️", titre: "Le concurrent casse ses prix", txt: "Un grand concurrent annonce 15 % de remise sur tous ses cadeaux.", lecon: "La concurrence pèse sur les prix : la Hotte s'aligne pour ne pas perdre ses clients.", fx: () => 0.85 },
+  greve: { emoji: "🚚", titre: "Grève des livreurs", txt: "Les livraisons sont retardées : les stocks fondent et le réassort coûte plus cher.", lecon: "Une tension sur l'approvisionnement augmente les coûts et les prix.", fx: () => 1.1 },
+  prime: { emoji: "💶", titre: "Prime de fin d'année", txt: "Beaucoup de salariés touchent leur prime : les clients ont plus de pouvoir d'achat.", lecon: "Quand le pouvoir d'achat monte, le consentement à payer augmente.", fx: () => 1.15 },
+  pub: { emoji: "📺", titre: "Pub TV sur le chocolat et les jeux", txt: "Une publicité passe en prime time pour le coffret de chocolats et le jeu de société.", lecon: "La communication stimule la demande pour un produit précis.", fx: it => (it.id === "i3" || it.id === "i5") ? 1.25 : 1 }
+};
+export function drawEvent(used) {
+  const pool = Object.keys(EVENTS).filter(k => k !== "calme" && !(used || []).includes(k));
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : "calme";
+}
+
+export function priceOf(it, sold, j, ev) {
   const f = sold / it.stock;
   let k = 0.8 + 0.2 * f + 0.8 * f * f;
   if (j <= 7 && f < 0.60) k *= (0.55 + 0.03 * j);        // déstockage avant Noël si ça ne part pas
   else if (j <= 14 && f >= 0.60) k *= (1 + (14 - j) * 0.01); // rareté : ça monte
+  if (ev && EVENTS[ev]) k *= EVENTS[ev].fx(it);
   return Math.min(it.ceil, Math.max(it.floor, Math.round(it.base * k)));
 }
 

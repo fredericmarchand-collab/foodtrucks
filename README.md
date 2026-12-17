@@ -9,7 +9,7 @@ Jeu en équipes, une journée de festival par manche. Hébergé avec GitHub Page
 
 ## 🎄 La Hotte aux bonnes affaires (dossier `hotte/`)
 
-Jeu individuel de Noël : chaque élève doit offrir 3 cadeaux en payant le moins possible (gain = valeur pour lui − prix payé). Prix dynamiques selon le stock et la date (J-23 à J-1). Palmarès : Père Noël des bonnes affaires, Lutin économe, Chasseur de promos, Grinch.
+Jeu individuel de Noël : chaque élève doit offrir 3 cadeaux en payant le moins possible (gain = valeur pour lui − prix payé). Prix dynamiques selon le stock et la date (5 dates de J-21 à J-1, avec une carte événement aléatoire à chaque date). Palmarès : Père Noël des bonnes affaires, Lutin économe, Chasseur de promos, Grinch.
 - `hotte/prof.html` : création, calendrier, direct, palmarès et notions
 - `hotte/index.html` : page élève (code + prénom)
 - Données Firebase sous `hotte/<code>` (règles dans `firebase_rules.json`)

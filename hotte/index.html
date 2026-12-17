@@ -29,7 +29,7 @@
 </div>
 
 <script type="module">
-import { db, ref, onValue, set, update, push, runTransaction, get, esc, eur, CATALOGUE, priceOf, wishesFor, budgetOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
+import { db, ref, onValue, set, update, push, runTransaction, get, esc, eur, CATALOGUE, EVENTS, priceOf, wishesFor, budgetOf, scoreOf, titres, fmtJ } from "./hotte-core.js";
 import { snow } from "./snow.js";
 snow(30);
 const $ = id => document.getElementById(id);
@@ -90,9 +90,11 @@ function missionBox(p) {
 function saleView(p, s) {
   const items = itemsOf(), sc = scoreOf(p), left = p.budget - sc.spent;
   let h = `<div class="box"><div class="row between"><div><div class="muted">Noël approche</div><div class="big" style="font-size:42px">${esc(fmtJ(s.j))}</div></div><div style="text-align:right"><div class="muted">Budget restant</div><div class="price">${eur(left)}</div><div class="muted">Mon gain : <b>${sc.sat >= 0 ? "+" : "−"}${eur(Math.abs(sc.sat))}</b></div></div></div>${!s.open ? '<div class="err">La vente est en pause.</div>' : ""}${msg ? `<div style="margin-top:8px;color:var(--gold)"><b>${esc(msg)}</b></div>` : ""}</div>`;
+  const E = EVENTS[s.ev];
+  if (E && s.ev !== "calme") h += `<div class="mission" style="border:2px solid var(--gold)"><b>${E.emoji} ${esc(E.titre)}</b><div>${esc(E.txt)}</div></div>`;
   h += `<h2>Ma liste</h2><div class="grid">`;
   Object.keys(p.wishes).forEach(id => {
-    const it = items.find(x => x.id === id), sold = (s.sold || {})[id] || 0, left_ = it.stock - sold, pr = priceOf(it, sold, s.j);
+    const it = items.find(x => x.id === id), sold = (s.sold || {})[id] || 0, left_ = it.stock - sold, pr = priceOf(it, sold, s.j, s.ev);
     const got = (p.bought || {})[id];
     const old = prevPrice[id]; prevPrice[id] = pr;
     const arrow = old === undefined || old === pr ? "" : pr > old ? `<span class="up"> ▲</span>` : `<span class="down"> ▼</span>`;
@@ -105,7 +107,7 @@ function saleView(p, s) {
   });
   h += `</div><h2 style="margin-top:16px">Le reste de la Hotte</h2><div class="grid">`;
   items.filter(it => !p.wishes[it.id]).forEach(it => {
-    const sold = (s.sold || {})[it.id] || 0, pr = priceOf(it, sold, s.j);
+    const sold = (s.sold || {})[it.id] || 0, pr = priceOf(it, sold, s.j, s.ev);
     h += `<div class="gift ${it.stock - sold <= 0 ? "out" : ""}" style="padding:8px"><div class="em" style="font-size:28px">${it.emoji}</div><div style="flex:1">${esc(it.name)}<div class="muted">${it.stock - sold <= 0 ? "épuisé" : it.stock - sold + " en stock"}</div></div><div style="font-weight:800">${eur(pr)}</div></div>`;
   });
   return h + `</div>`;
@@ -120,12 +122,12 @@ async function buy(id, shown) {
       if (!s || !s.open) return;
       s.sold = s.sold || {}; const sold = s.sold[id] || 0;
       if (sold >= it.stock) return;
-      if (priceOf(it, sold, s.j) > maxP) return;
+      if (priceOf(it, sold, s.j, s.ev) > maxP) return;
       s.sold[id] = sold + 1; return s;
     });
     if (!r.committed) { msg = "Trop tard : le prix a changé, le stock est épuisé ou le budget ne suffit plus."; }
     else {
-      const st = r.snapshot.val(), price = priceOf(it, st.sold[id] - 1, st.j);
+      const st = r.snapshot.val(), price = priceOf(it, st.sold[id] - 1, st.j, st.ev);
       await update(ref(db, "hotte/" + code + "/players/" + pid + "/bought/" + id), { price, j: st.j, t: Date.now() });
       await push(ref(db, "hotte/" + code + "/purchases"), { pid, name: p.name, item: id, price, j: st.j, t: Date.now() });
       msg = it.emoji + " " + it.name + " : acheté " + price + " € !";
