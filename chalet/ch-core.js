@@ -7,7 +7,7 @@ export const COLORS = ["#ff6b6b", "#f4c542", "#7be0a8", "#6ea8ff", "#c792ea", "#
 export const num = n => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
 export const money = n => (n < 0 ? "−" : "") + Math.abs(Math.round(n * 100) / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " €";
 export const signed = n => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(Math.round(n)).toLocaleString("fr-FR") + " €";
-export const WINDOW = 150;
+export const WINDOW = 120;
 // {r0:{t1:{...}}} -> {0:{t1:{...}}}
 export const resByR = g => { const o = {}; const R = (g && g.res) || {}; Object.keys(R).forEach(k => { o[Number(k.slice(1))] = R[k]; }); return o; };
 export const teamIds = g => Object.keys((g && g.teams) || {}).sort((a, b) => teamNo(a) - teamNo(b));
