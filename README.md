@@ -17,7 +17,7 @@ Jeu individuel de Noël : chaque élève doit offrir 3 cadeaux en payant le moin
 ## 🛖 Le Chalet du marché de Noël (dossier `chalet/`)
 
 Jeu par équipes (3 à 10) : 6 jours (19 → 24 décembre), chaque équipe fixe ses prix et sa prévision de ventes. Le 24 au soir, le stock restant est perdu. Classements : résultat (marge cumulée − coût du stock invendu) et prévisions.
-- `chalet/prof.html` : création, ouverture des jours (chrono 2 min), résultats, classements, palmarès
+- `chalet/prof.html` : création, ouverture des jours (chrono 2 min, boutons −30 s et +30 s), résultats, classements, palmarès
 - `chalet/equipe.html` : page équipe
 - `chalet/ch-model.js` : règles (cachées aux élèves)
 - Données Firebase sous `chalet/<code>`

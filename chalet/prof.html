@@ -124,7 +124,7 @@ function render() {
   $("phase").textContent = { lobby: "Équipes en connexion", input: "Prix à fixer", results: "Résultats du jour", final: "Marché terminé" }[s.phase];
   const a = [], evSel = '<select id="ev" style="width:auto;display:inline-block">' + Object.keys(EVENTS).map(k => `<option value="${k}">${EVENTS[k].icon} ${EVENTS[k].label}</option>`).join("") + "</select>";
   if (s.phase === "lobby") a.push(`<span class="muted">${ids.length} / ${nT} équipes connectées</span>`, evSel, `<button class="ok" id="aOpen">Ouvrir le jour 1</button>`);
-  if (s.phase === "input") a.push(`<button class="sec" id="a30">+30 s</button><button id="aClose">Clôturer maintenant</button>`);
+  if (s.phase === "input") a.push(`<button class="sec" id="m30">−30 s</button><button class="sec" id="a30">+30 s</button><button id="aClose">Clôturer maintenant</button>`);
   if (s.phase === "results") {
     if (r < 5) a.push(evSel, `<button class="ok" id="aNext">Ouvrir le jour ${r + 2} (${esc(DAYS[r + 1].label)})</button>`);
     else a.push(`<button class="gold" id="aEnd">🎄 Fermer le marché et révéler le palmarès</button>`);
@@ -133,6 +133,7 @@ function render() {
   const o = id => $(id);
   if (o("aOpen")) o("aOpen").onclick = () => openRound(0, o("ev").value);
   if (o("aNext")) o("aNext").onclick = () => openRound(r + 1, o("ev").value);
+  if (o("m30")) o("m30").onclick = () => update(sref(), { endAt: Math.max(s.endAt - 30000, now() + 5000) });
   if (o("a30")) o("a30").onclick = () => update(sref(), { endAt: s.endAt + 30000 });
   if (o("aClose")) o("aClose").onclick = closeRound;
   if (o("aEnd")) o("aEnd").onclick = () => { if (confirm("Fermer le marché et révéler le palmarès ?")) finish(); };
